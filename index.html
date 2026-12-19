@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GSE Ops</title>
+<meta name="theme-color" content="#0a4f3c"><link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GSE Ops"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: airside operations desk — terse, factual, status first, built for supervisors on shift
+   IDEA: an airline ops board in the company palette: green sign band, sand fields, one tile per unit like a fleet board
+   PICTURE: fleet board — every unit a tile coloured by status, grouped by category, tap to open
+   COLOUR+TYPE: company green #0a4f3c + sand #e8d8b6 + sky blue #2f8fce; green/red/amber/blue only for status; Barlow Condensed signs, Barlow text
+   LAYOUT: sign band + nav, yellow finding band with figures, fleet board beside on-shift panel, then alerts, categories, checks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1113);--sf:light-dark(#f3f3ef,#181b1f);--ink:light-dark(#121416,#f1f1ec);--mu:light-dark(#596067,#9ba2a9);--ln:light-dark(#e0e0d9,#2b3036);--y:#e8d8b6;--k:#0a4f3c;--sky:#2f8fce;--ok:light-dark(#1b8a4a,#3cc977);--bad:light-dark(#cc3225,#ff6b5d);--warn:light-dark(#b86f00,#ffb22e);--away:light-dark(#2d69ad,#6ea8ec);--off:light-dark(#9aa0a6,#596068)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:28px;font-weight:700}h3{font-size:20px;font-weight:600}
+.band{padding:clamp(20px,3.5vw,44px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.mu{color:var(--mu)}.sm{font-size:14px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+button,input,select,textarea{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ln);background:var(--bg);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--mu)}.btn.pri{background:var(--k);color:var(--y);border-color:var(--k)}
+:root[data-theme=dark] .btn.pri{background:var(--y);color:var(--k);border-color:var(--y)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .btn.pri{background:var(--y);color:var(--k);border-color:var(--y)}}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+input,select,textarea{min-height:44px;font-size:16px;padding:8px 12px;border-radius:8px;border:1px solid var(--ln);background:var(--bg)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><style>
+#gate{position:fixed;inset:0;z-index:50;background:#0a4f3c;color:#f4efe3;display:flex;flex-direction:column;overflow:auto;font-family:Barlow,system-ui,sans-serif}
+#gate[hidden],.gsp[hidden],#gview[hidden]{display:none!important}
+.gt{padding:max(56px,env(safe-area-inset-top)) 28px 28px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.gi{width:96px;height:96px;border-radius:22px;background:#0a4f3c;border:1.5px solid rgba(232,216,182,.45);display:flex;align-items:center;justify-content:center;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.gt h1{margin:6px 0 0;font:700 44px/1 "Barlow Condensed",sans-serif;letter-spacing:2px;color:#fff}
+.gt p{margin:0;color:#d9c294;font-size:15px}
+.gc{flex:1;background:#f6f3ec;color:#1d2a26;border-radius:26px 26px 0 0;padding:28px 22px max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px;width:100%;max-width:520px;margin:0 auto;box-sizing:border-box}
+.gc h2{margin:0;font-size:23px;color:#1d2a26}
+.gc label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;text-align:left}
+.gc input{height:52px;border:1.5px solid #cfc6b2;border-radius:12px;padding:0 14px;font:500 17px Barlow,sans-serif;background:#fff;color:#1d2a26}
+.gc input:focus{outline:3px solid rgba(47,143,206,.4);border-color:#2f8fce}
+.gb{height:54px;border-radius:12px;border:0;background:#0a4f3c;color:#fff;font:700 18px Barlow,sans-serif;cursor:pointer}
+.gb2{height:50px;border-radius:12px;border:1.5px solid #0a4f3c;background:transparent;color:#0a4f3c;font:700 17px Barlow,sans-serif;cursor:pointer}
+.gb:disabled{opacity:.6}
+.gm{margin:0;min-height:20px;font-size:14px;color:#a11f1f;font-weight:600}
+.gn{background:#fbf3df;border:1px solid #ecd9a8;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45;color:#5a4a1c;text-align:left}
+.gf{margin-top:auto;text-align:center;font-size:12px;color:#6b6555}
+.gsp{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+.gsp .gi{width:140px;height:140px;border-radius:32px}
+.gbar{width:170px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}.gbar i{display:block;height:100%;width:40%;background:#e8d8b6;border-radius:3px;animation:gl 1.2s ease-in-out infinite alternate}
+@keyframes gl{from{margin-left:0}to{margin-left:60%}}
+@media (prefers-reduced-motion:reduce){.gbar i{animation:none;width:70%}}
+.nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#e0a113;color:#1a1200;font-size:12px;font-weight:700;text-align:center;margin-left:4px}
+.nb:empty{display:none}
+</style>
+<div id="gate"><div class="gsp" id="gsplash"><div class="gi"><svg width="104" height="71" viewBox="0 0 146 100" fill="none" stroke="#e8d8b6" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g><rect x="8" y="16" width="50" height="10" rx="2"/><path d="M13 26l34 26M47 26L13 52"/><path d="M8 54h56V42H52v12"/><path d="M52 42l5-7h7v7"/><circle cx="19" cy="68" r="8"/><circle cx="54" cy="68" r="8"/><path d="M27 68h19"/></g><g transform="translate(76 0)"><rect x="22" y="18" width="11" height="46" rx="5.5"/><rect x="38" y="18" width="11" height="46" rx="5.5"/><path d="M25 18v-5h5v5M41 18v-5h5v5"/><path d="M14 68h44"/><path d="M14 68L8 38"/><path d="M5 38h6"/><path d="M17 44h38"/><circle cx="21" cy="76" r="5"/><circle cx="51" cy="76" r="5"/></g></svg></div><h1 style="margin:0;font:700 52px/1 'Barlow Condensed',sans-serif;letter-spacing:2px;color:#fff">GSE OPS</h1><p style="margin:0;color:#d9c294">GSE Department · Riyadh Station</p><div class="gbar"><i></i></div><p style="margin:24px 0 0;font-size:12px;color:rgba(244,239,227,.75)">Developed by Meshal Abuhaimed · GSE Department Supervisor</p></div><div id="gview" hidden></div></div>
+
+
+<style>
+a{color:var(--sky)}
+.top{background:var(--k);color:#f4f4ef;padding:14px max(4vw,16px) 0;border-bottom:4px solid var(--sky)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 24px}
+.brand{display:flex;align-items:center;gap:12px;padding-bottom:12px}
+.brand b{background:var(--y);color:var(--k);font:700 22px/1 "Barlow Condensed";padding:7px 10px;border-radius:4px}
+.brand h1{font-size:26px;font-weight:600;color:#fff}
+.clock{padding-bottom:12px;font-size:14px;color:#c9ccd0}.clock strong{color:var(--y);font-weight:600}
+nav{display:flex;gap:4px;overflow-x:auto;width:100%;scrollbar-width:none}
+nav a{flex:none;color:#d8dadd;text-decoration:none;font:600 17px/1 "Barlow Condensed";padding:13px 16px;border-radius:6px 6px 0 0}
+nav a:hover{color:#fff}nav a[aria-current]{background:var(--y);color:var(--k)}
+.banner{background:var(--sf);border-bottom:1px solid var(--ln);padding:10px max(4vw,16px);font-size:15px}
+.banner:empty{display:none}
+</style>
+<header class="top"><div class="wrap">
+ <div class="brand"><b>GSE</b><h1>Ops</h1></div>
+ <div class="clock" id="clock">Loading…</div>
+ <nav id="nav">
+  <a href="#dash">Dashboard</a><a href="#nm">Non-Motorized</a><a href="#m">Motorized</a><a href="#rent">Rented</a><a href="#expiry">Expiry</a><a href="#check">Daily check</a><a href="#roster">Roster</a><a href="#aoa">AOA licences</a><a href="#log">Activity</a><a href="#users" id="navU" hidden>Access<span class="nb" id="nbU"></span></a>
+ </nav>
+</div></header>
+<div class="banner" id="banner"></div>
+
+<style>
+.hero{background:var(--y);color:var(--k)}
+.hero h2{font-size:clamp(34px,5vw,52px)}
+.hero p{margin:6px 0 0;font-size:17px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:2px;margin-top:22px;background:rgba(10,79,60,.25);border:2px solid var(--k);border-radius:8px;overflow:hidden}
+.figs div{background:var(--y);padding:12px 14px}
+.figs b{display:block;font:700 clamp(30px,4vw,42px)/1 "Barlow Condensed";font-variant-numeric:tabular-nums}
+.figs span{font-size:14px;font-weight:600}
+.kp{margin:16px 0 0;color:var(--k)}.kp button{background:var(--y);padding:12px 14px;border:0;text-align:left;cursor:pointer;color:var(--k);font:inherit;min-height:44px}
+.kp button:hover{filter:brightness(.95)}.kp button[aria-pressed=true]{box-shadow:inset 0 -4px 0 var(--k)}.kp b{font-size:clamp(26px,3.4vw,36px)}.kp .kx b{color:#b3261e}.kp .kw b{color:#8a5300}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.board h3{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.board section+section{margin-top:26px}
+.cat{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 12px;padding:7px 0;border-top:1px solid var(--ln)}
+.cat>span{font-size:14px;font-weight:600}
+.cat>span small{display:block;color:var(--mu);font-weight:500}
+@media(max-width:600px){.cat{grid-template-columns:minmax(0,1fr)}}
+.tiles{display:flex;flex-wrap:wrap;gap:4px}
+.t{width:22px;height:22px;border-radius:4px;border:0;padding:0;cursor:pointer;position:relative;background:var(--ok)}
+.t:hover{transform:scale(1.25)}.t.bad{background:var(--bad)}.t.away{background:var(--away)}.t.off{background:var(--off)}
+.t.al::after{content:"";position:absolute;inset:7px;border-radius:50%;background:var(--y);box-shadow:0 0 0 1.5px var(--k)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mu);margin-top:14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;position:relative}
+.panel{background:var(--sf);border-radius:10px;padding:18px}
+.panel h3{margin-bottom:4px}
+.emp{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--ln)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;background:var(--bg);border:1px solid var(--ln)}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.warn{color:var(--warn)}.pill.away{color:var(--away)}.pill.off{color:var(--mu)}
+.shifts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.shifts div{background:var(--bg);border-radius:8px;padding:8px 10px;font-size:13px}.shifts b{display:block;font:700 22px/1.1 "Barlow Condensed"}
+.shifts .cur{outline:2px solid var(--sky)}
+</style>
+<main id="main"></main>
+
+<style>
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 10px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:middle}
+th{font-size:13px;font-weight:600;color:var(--mu);white-space:nowrap}
+td.r,th.r{text-align:right}
+tbody tr[data-act]{cursor:pointer}tbody tr[data-act]:hover{background:var(--sf)}
+.dl{display:inline-block;font-size:13px;font-weight:700;padding:1px 7px;border-radius:5px;margin-left:6px;white-space:nowrap}
+.dl.x{background:var(--bad);color:#fff}.dl.w{background:var(--warn);color:var(--bg)}.dl.g{color:var(--ok)}
+.bar{height:10px;border-radius:5px;background:var(--ln);overflow:hidden;display:flex;min-width:80px}
+.bar i{display:block;height:100%}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+.ctrl input[type=search]{flex:1 1 220px}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:var(--bg);cursor:pointer;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--k);color:var(--y)}
+.cbtn{min-width:52px;min-height:40px;border-radius:7px;border:1px solid var(--ln);background:var(--bg);cursor:pointer;font-weight:700;font-size:14px}
+.cbtn.on.ok{background:var(--ok);color:#fff;border-color:var(--ok)}.cbtn.on.bad{background:var(--bad);color:#fff;border-color:var(--bad)}.cbtn.on.off{background:var(--off);color:#fff;border-color:var(--off)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.empty{padding:36px 0;text-align:center;color:var(--mu)}
+.rost td,.rost th{padding:0;text-align:center;border:1px solid var(--ln);font-size:13px}
+.rost th{padding:6px 2px;min-width:36px}.rost th.today{background:var(--y);color:var(--k)}
+.rost td.nm{text-align:left;padding:6px 10px;white-space:nowrap;font-weight:600;position:sticky;left:0;background:var(--bg);z-index:1;cursor:pointer}
+.rost .grp td{background:var(--sf);text-align:left;padding:6px 10px;font:600 15px "Barlow Condensed";position:static}
+.rc{width:100%;min-width:36px;height:38px;border:0;background:transparent;cursor:pointer;font-weight:700;font-size:13px}
+.rc.P{color:var(--ok)}.rc.A{background:var(--bad);color:#fff}.rc.DO{background:var(--sf);color:var(--mu)}.rc.CDO{color:var(--away)}.rc.S{color:var(--warn)}.rc.AL{background:light-dark(#ece4fb,#2e2541);color:light-dark(#6a3fb5,#c3a6f7)}.pill.lv{color:light-dark(#6a3fb5,#c3a6f7)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mu);font-size:13px}.stack td:empty{display:none}}
+dialog{border:0;border-radius:12px;padding:0;width:min(640px,94vw);max-height:90vh;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(10,12,14,.55)}
+.dh{background:var(--k);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:0;z-index:2}
+.dh h3{color:var(--y)}.dh button{background:none;border:0;color:#fff;font-size:26px;cursor:pointer;min-width:44px;min-height:44px}
+.db{padding:18px}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fg label{display:grid;gap:4px;font-size:14px;font-weight:600}.fg .w{grid-column:1/-1}
+@media(max-width:520px){.fg{grid-template-columns:minmax(0,1fr)}}
+.df{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 18px;border-top:1px solid var(--ln)}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ln);font-size:15px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--k);color:#fff;padding:10px 18px;border-radius:8px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+#toast.on{opacity:1}
+.logd{margin-top:22px}.logd h3{margin-bottom:6px}
+.le{display:grid;grid-template-columns:70px 160px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--ln);font-size:15px}
+
+.xp{max-width:1240px;margin:0 auto;border-radius:14px;overflow:hidden;background:radial-gradient(120% 90% at 80% 0%,#1d6b52 0%,#0a4f3c 38%,#062f24 100%);color:#f4efe3;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.xh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:22px 26px 14px;border-bottom:2px solid rgba(232,216,182,.35)}
+.xh h2{font-size:clamp(26px,3.6vw,40px);letter-spacing:.5px;color:#fff;text-transform:uppercase}
+.xh .pill{display:inline-block;margin-top:8px;background:linear-gradient(#f3e6c8,#d9c294);color:#0a4f3c;font:700 17px/1 "Barlow Condensed";padding:7px 16px;border-radius:999px;text-transform:uppercase;border:0}
+.xh .pill::before{display:none}
+.asof{border:1px solid rgba(232,216,182,.5);border-radius:10px;padding:8px 14px;text-align:center;background:rgba(0,0,0,.2)}
+.asof small{display:block;font-size:13px;color:#d9c294;font-weight:600}.asof b{font:700 22px/1.1 "Barlow Condensed";color:#fff}
+.xk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:18px 26px 6px}
+@media(max-width:820px){.xk{grid-template-columns:repeat(2,minmax(0,1fr))}.xh{grid-template-columns:minmax(0,1fr)}}
+.kc{border-radius:12px;padding:14px 16px;border:1px solid rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+.kc span{font-size:15px;font-weight:700;color:#fff}.kc b{display:block;font:700 clamp(38px,5vw,52px)/1 "Barlow Condensed";color:#fff;margin:4px 0}
+.kc small{font-size:14px;color:rgba(255,255,255,.85);font-weight:600}
+.kc.kt{width:auto;height:auto;padding:14px 16px;border-radius:12px;cursor:default;background:linear-gradient(160deg,#145e47,#0b3d2f)}.kc.x{background:linear-gradient(160deg,#c62828,#7f1414)}.kc.w{background:linear-gradient(160deg,#d99a12,#9a6a05)}.kc.g{background:linear-gradient(160deg,#2e9a4f,#16602f)}
+.xm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;padding:12px 26px}
+@media(max-width:820px){.xm{grid-template-columns:minmax(0,1fr)}}
+.xc{background:rgba(0,0,0,.22);border:1px solid rgba(232,216,182,.25);border-radius:12px;padding:14px 16px}
+.xc h3{color:#fff;font-size:21px;margin-bottom:10px}
+.dn{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:center}
+@media(max-width:480px){.dn{grid-template-columns:minmax(0,1fr)}}
+.dn svg{width:200px;height:200px;display:block;margin:auto}
+.lg div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:15px;border-bottom:1px solid rgba(255,255,255,.08)}
+.lg i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px}
+.cb{display:grid;grid-template-columns:150px minmax(0,1fr) 34px;gap:8px 10px;align-items:center;padding:6px 0}
+@media(max-width:480px){.cb{grid-template-columns:minmax(0,1fr) 34px}.cb .bx{grid-column:1/-1;grid-row:2}}
+.cb span{font-size:14px;font-weight:700;color:#fff}.cb span small{display:block;font-weight:500;color:#d9c294}
+.bx{display:flex;height:24px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.1)}
+.bx i{display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:13px;color:#fff;min-width:0}
+.cb b{text-align:right;font:700 20px "Barlow Condensed";color:#fff}
+.xr{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;padding:8px 26px 14px}
+.xr .xc{padding:0;overflow:hidden}.xr h3{margin:0;padding:10px 14px;font-size:19px;background:rgba(232,216,182,.14)}
+.xr table{font-size:14px}.xr th{color:#d9c294;background:rgba(0,0,0,.25);padding:7px 10px;font-size:13px}.xr td{border-bottom:1px solid rgba(255,255,255,.08);padding:6px 10px;color:#f4efe3}
+.xr .more{padding:8px 14px;font-size:13px;color:#d9c294}
+.sp{display:inline-block;padding:2px 9px;border-radius:6px;font-weight:700;font-size:12px;white-space:nowrap;color:#fff}
+.sp.x{background:#c62828}.sp.w{background:#e0a113;color:#1a1200}.sp.g{background:#2e9a4f}
+.ka{margin:0 26px 22px}.ka div{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:15px;border-bottom:1px solid rgba(255,255,255,.08)}
+.ka div::before{content:"✓";flex:none;width:22px;height:22px;border-radius:50%;background:#2e9a4f;color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+.kc{position:relative}.ki{position:absolute;right:14px;top:14px;width:34px;height:34px;opacity:.85}
+.xpe{width:1600px;max-width:none;border-radius:0;box-shadow:none}
+.xpe .xh{grid-template-columns:minmax(0,1fr) auto!important}.xpe .xk{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.xpe .xm{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)!important}.xpe .dn{grid-template-columns:200px minmax(0,1fr)!important}
+.xpe .cb{grid-template-columns:150px minmax(0,1fr) 34px!important}.xpe .cb .bx{grid-column:auto;grid-row:auto}
+.xpe .xr{grid-template-columns:repeat(4,minmax(0,1fr))}.xpe .xr .ka{margin:0}.xpe .xr .ka>div{padding:7px 14px}
+.xt{margin-top:12px;font-size:14px}.xt th{color:#d9c294;background:rgba(0,0,0,.25);padding:6px 10px;font-size:13px;text-align:left}.xt td{border-bottom:1px solid rgba(255,255,255,.08);padding:6px 10px;color:#f4efe3}
+.okc{padding:0!important}.okc p{padding:10px 14px;font-size:14px;line-height:1.6;color:#f4efe3}.okc p span{color:#d9c294}.okc h3{background:rgba(46,154,79,.35)!important}
+.xk.k5{grid-template-columns:repeat(5,minmax(0,1fr))}.xpe .xk.k5{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+@media(max-width:820px){.xk.k5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kc.ka2{background:linear-gradient(160deg,#1f6e8f,#0f3f55)}
+.asof.ren{background:rgba(46,154,79,.35);border-color:rgba(120,220,150,.5)}
+.xg{border-top:1px solid rgba(232,216,182,.25);padding:10px 26px;font-size:13px;color:#d9c294;text-align:right}
+.xf{padding:0 26px 18px;font-size:13px;color:#d9c294}
+@media(max-width:600px){.le{grid-template-columns:60px minmax(0,1fr)}.le span:nth-child(2){grid-column:2}.le span:nth-child(3){grid-column:2}}
+</style>
+<footer style="border-top:1px solid var(--ln);padding:18px max(4vw,16px) 26px;font-size:13px;color:var(--mu);text-align:center">Developed by <strong style="color:var(--ink);font-weight:600">Meshal Abuhaimed</strong> · GSE Department Supervisor<div style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn" data-act="backup">Download backup (Excel)</button><button class="btn adm" data-act="jbackup" hidden>Full backup (restore file)</button><label class="btn adm" hidden style="display:inline-flex;align-items:center">Restore from file<input type="file" id="jrest" accept=".json,application/json" style="display:none"></label><button class="btn" data-act="signout">Sign out</button></div><div id="who" style="margin-top:8px"></div></footer>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const todayD=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const today=()=>ymd(new Date());
+const daysLeft=s=>s?Math.round((parse(s)-todayD())/864e5):null;
+const fmt=s=>{if(!s)return'—';const d=parse(s);return pad(d.getDate())+' '+MON[d.getMonth()]+' '+d.getFullYear()};
+const ym=n=>{n=Math.max(0,Math.round(n));const y=Math.floor(n/12),m=n%12;return y&&m?`${y} yr ${m} mo`:y?`${y} yr`:`${m} mo`};
+function life(u){const c=SEC[u.sec];if(!c||!c.maxAge||!u.year)return null;const Y=Number(u.year),now=new Date(),M=Number(u.mm)||0;
+ if(M>=1&&M<=12){const age=(now.getFullYear()-Y)*12+(now.getMonth()+1-M),left=c.maxAge*12-age,end=MON[M-1]+' '+(Y+c.maxAge);
+  return{r:left/12,a:ym(age),l:left<=0?'Over age':ym(left)+' left',end,exact:true}}
+ const a=now.getFullYear()-Y,r=c.maxAge-a;return{r,a:a+' yr',l:r<=0?'Over age':r+' yr left',end:String(Y+c.maxAge),exact:false}}
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+
+const SHIFTS=[{k:'Morning',t:'07:00–15:00'},{k:'Swing',t:'15:00–23:00'},{k:'Night',t:'23:00–07:00'}];
+function curShift(){const n=new Date(),h=n.getHours();if(h>=7&&h<15)return{s:SHIFTS[0],day:ymd(n)};if(h>=15&&h<23)return{s:SHIFTS[1],day:ymd(n)};const d=new Date(n);if(h<7)d.setDate(d.getDate()-1);return{s:SHIFTS[2],day:ymd(d)}}
+const AOAW=30;const CODES={P:{t:'✓',l:'Present',c:'ok'},A:{t:'✗',l:'Absent',c:'bad'},DO:{t:'D/O',l:'Day off',c:'off'},CDO:{t:'CDO',l:'Comp. day off',c:'away'},S:{t:'Sick',l:'Sick leave',c:'warn'},AL:{t:'A/L',l:'Annual leave',c:'lv'}};
+
+const SEC={
+ nm:{name:'Non-Motorized',warn:30,statuses:['Serviceable','D/L (Down)','Out of Station','Disposal'],down:['D/L (Down)'],
+  cats:['Steps & Ladders','Jacks','Oxygen Carts','Nitrogen Carts','Fluid Servicing','Dollies & Carts'],
+  dates:[['pm','Next PM'],['tuv','TUV'],['gaca','Security permit (GACA sticker)']],
+  fields:[['unit','Unit No.'],['type','Type'],['cat','Category','cat'],['asset','Asset No.'],['serial','Serial No.'],['pn','Part / Model No.'],['make','Manufacturer'],['cap','Capacity'],['year','Year','num'],['status','Status','status'],['pm','Next PM','date'],['tuv','TUV expiry','date'],['gaca','Security permit (GACA sticker) expiry','date'],['remarks','Remarks / location','long']],
+  items:['Body / structure','Wheels / tires','Brakes / tow bar','Leaks (hyd / fluid / gas)','Gauges / controls','Safety devices (pins, rails, locks)','Labels & PM/TUV stickers','Clean / FOD free'],hm:false},
+ m:{name:'Motorized',warn:60,maxAge:15,statuses:['Serviceable','Out of Service','Out of Station','Disposal'],down:['Out of Service'],
+  cats:['Lift Trucks','Manlifts','Tow Vehicles','GPU','Air Conditioning','Air Compressor','Light Cart','Hydraulic Mule','Forklifts','Generator','Foam Wash'],
+  dates:[['tuv','TUV'],['sp','Security permit (GACA sticker)']],
+  fields:[['unit','Unit No.'],['type','Description'],['cat','Category','cat'],['model','Model No.'],['serial','Serial No.'],['asset','Asset No.'],['year','Year','num'],['mm','Mfg month','mon'],['status','Status','status'],['tuv','TUV expiry','date'],['sp','Security permit (GACA sticker) expiry','date'],['remarks','Remarks','long']],
+  items:['Engine oil / coolant / fuel','Battery & electrical','Tires / wheels','Brakes (service & parking)','Steering','Lights / horn / beacon / reverse alarm','Leaks (oil / fuel / hyd)','Fire extinguisher & seat belt','Unit-specific function','TUV / security stickers'],hm:true},
+ rent:{name:'Rented Equipment',rental:true,warn:60,statuses:['Serviceable','Out of Service','Out of Station'],down:['Out of Service'],
+  cats:['Tow Vehicles','Forklifts','Generator','Air Compressor','Manlifts','Lift Trucks','GPU','Light Cart'],
+  dates:[['tuv','TUV'],['sp','Security permit (GACA sticker)']],
+  fields:[['unit','Unit No.'],['type','Description'],['cat','Category','cat'],['vendor','Rental contractor'],['model','Model No.'],['serial','Serial No.'],['asset','Asset No.'],['status','Status','status'],['tuv','TUV expiry','date'],['sp','Security permit (GACA sticker) expiry','date'],['remarks','Remarks','long']],
+  items:['Engine oil / coolant / fuel','Battery & electrical','Tires / wheels','Brakes (service & parking)','Steering','Lights / horn / beacon / reverse alarm','Leaks (oil / fuel / hyd)','Fire extinguisher & seat belt','Unit-specific function','TUV / security stickers'],hm:true}
+};
+const stCls=u=>{const c=SEC[u.sec];if(u.status==='Serviceable')return'ok';if(c&&c.down.includes(u.status))return'bad';if(u.status==='Out of Station')return'away';return'off'};
+const eligible=u=>u.status!=='Disposal'&&u.status!=='Out of Station';
+function alerts(u){const c=SEC[u.sec];if(!c||u.status==='Disposal')return[];const a=[];
+ for(const[k,l]of c.dates){const d=daysLeft(u[k]);if(d!=null&&d<=c.warn)a.push({u,l,d,x:d<0})}
+ {const L=life(u);if(L&&L.r<=2)a.push({u,l:'GACA age limit (15 yrs)',yrs:L.exact?L.l.replace(' left',''):L.r+' yr',x:L.r<=0,d:L.r<=0?-1:Math.round(L.r*365)})}
+ return a}
+const dlTag=(s,warn)=>{const d=daysLeft(s);if(d==null)return'';const c=d<0?'x':d<=warn?'w':'g';return`<span class="dl ${c}">${d<0?esc(-d)+'d over':esc(d)+'d'}</span>`};
+
+const S={units:new Map(),emps:new Map(),roster:{},checks:{},log:[],ready:{}};
+let db=null,user=null,me=null,canWrite=false,view=null;const names={};
+const st={reg:{nm:{q:'',s:'',c:'',a:'',o:'unit'},m:{q:'',s:'',c:'',a:'',o:'unit'},rent:{q:'',s:'',c:'',a:'',o:'unit'}},xp:{cert:'all',sec:'own',win:7,valid:false},chk:{sec:'nm',date:curShift().day,sh:curShift().s.k,q:'',f:'',auto:true},aoa:{q:'',s:'',sh:''},month:today().slice(0,7)};
+
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('on'),2600)}
+function banner(t){$('#banner').textContent=t||''}
+const nm=id=>id?(id===me?'You':(/^[A-Za-z0-9_-]{16,}$/.test(id)?'Supervisor':id)):'—';
+async function resolveNames(ids){return;const need=[...new Set(ids)].filter(i=>i&&!(i in names));if(!need.length)return;
+ try{const ps=await user.profiles(need);let ch=false;for(const i of need){names[i]=(ps&&ps[i]&&ps[i].name)||'';ch=true}if(ch)refresh()}catch(e){}}
+
+const q={};function serial(path,fn){const p=(q[path]||Promise.resolve()).then(fn);q[path]=p.catch(()=>{});return p}
+async function upsert(path,data){return serial(path,()=>db.doc(path).set(data,{merge:true}))}
+function fail(e){if(e&&e.code==='permission-denied'){toast('Your access is not active. Ask the admin.');return}toast(e&&e.code==='resource-exhausted'?'Daily limit reached — try again tomorrow.':'Could not save. Check the connection and try again.')}
+function logEv(x){if(!db||!canWrite)return;const d=today(),k=Date.now()+'_'+Math.random().toString(36).slice(2,6);upsert('log/'+d,{date:d,e:{[k]:{t:Date.now(),by:me||'',x}}}).catch(()=>{})}
+function guard(){if(!db){toast('Not signed in.');return false}if(!canWrite){toast('View-only access.');return false}return true}
+
+function hdr(){const n=new Date(),c=curShift();$('#clock').innerHTML=`${WD[n.getDay()]} ${esc(fmt(ymd(n)))} · ${pad(n.getHours())}:${pad(n.getMinutes())} · <strong>${esc(c.s.k)} shift</strong> ${esc(c.s.t)}`;
+ for(const a of document.querySelectorAll('nav a'))a.toggleAttribute('aria-current',a.getAttribute('href')==='#'+view)}
+
+/* ---------- Dashboard ---------- */
+function onShift(){const c=curShift(),mk=c.day.slice(0,7),dd=String(parse(c.day).getDate()),days=(S.roster[mk]&&S.roster[mk].days)||{};
+ const emps=[...S.emps.values()].filter(e=>e.active!==false).sort((a,b)=>(a.o||0)-(b.o||0));
+ const wd=parse(c.day).getDay();const by=k=>emps.filter(e=>e.shift===k).map(e=>({e,code:(days[e.id]||{})[dd]||((e.off||[]).includes(wd)?'DO':'')}));
+ return{c,by,cur:by(c.s.k)}}
+function dash(){
+ const el=$('#main');
+ if(!S.ready.units){el.innerHTML=`<div class="band"><div class="wrap empty">${db===null&&S.ready.nodb?'Shared data is not available in this view.':'Loading the board…'}</div></div>`;return}
+ const ALL=[...S.units.values()],U=ALL.filter(u=>!(SEC[u.sec]||{}).rental),RU=ALL.filter(u=>(SEC[u.sec]||{}).rental),T=U.length,ok=U.filter(u=>u.status==='Serviceable').length,down=U.filter(u=>stCls(u)==='bad').length,away=U.filter(u=>u.status==='Out of Station').length,disp=U.filter(u=>u.status==='Disposal').length;
+ const AL=U.flatMap(alerts),ex=AL.filter(a=>a.x),due=AL.filter(a=>!a.x);
+ const{c,by,cur}=onShift();const aoaBad=[...S.emps.values()].filter(e=>e.active!==false&&e.aoa&&daysLeft(e.aoa)<=AOAW).length;const pres=cur.filter(x=>x.code==='P').length;
+ const n=new Date();
+ let h=`<section class="band hero"><div class="wrap"><h2>${ok} of ${T} units ready to work</h2>
+ <p>${down} out of service · ${ex.length} expired certificate${ex.length===1?'':'s'} · ${pres} of ${cur.length} on the ${esc(c.s.k.toLowerCase())} shift marked present</p>
+ <div class="figs"><div><b>${T}</b><span>Total units</span></div><div><b>${ok}</b><span>Serviceable</span></div><div><b>${down}</b><span>Out of service</span></div><div><b>${away}</b><span>Out of station</span></div><div><b>${disp}</b><span>Disposal</span></div><div><b>${ex.length}</b><span>Expired</span></div><div><b>${due.length}</b><span>Due soon</span></div><div><b>${aoaBad}</b><span>AOA licences to renew</span></div><a href="#rent" style="background:var(--y);padding:12px 14px;color:inherit;text-decoration:none;display:block"><b>${RU.length}</b><span>Rented units (${RU.filter(u=>u.status==='Serviceable').length} ready, not in totals) ›</span></a></div>
+ </div></section><section class="band"><div class="wrap grid2"><div class="board">`;
+ for(const k of Object.keys(SEC)){const c2=SEC[k],us=ALL.filter(u=>u.sec===k);if(!us.length)continue;
+  const cats=[...new Set([...c2.cats,...us.map(u=>u.cat||'Other')])].filter(ct=>us.some(u=>(u.cat||'Other')===ct));
+  const r=us.filter(u=>u.status==='Serviceable').length,act=us.filter(u=>u.status!=='Disposal').length;
+  h+=`<section><h3><span>${esc(c2.name)}${c2.rental?' <span class="pill away" style="vertical-align:middle">Not in totals</span>':''}</span><span class="mu sm">${r} ready of ${us.length} · ${act?Math.round(r/act*100):0}% available${c2.rental?' · '+[...new Set(us.map(u=>u.vendor).filter(Boolean))].map(v=>`${esc(v)}: ${us.filter(u=>u.vendor===v).length}`).join(' · '):''}</span></h3>`;
+  for(const ct of cats){const cu=us.filter(u=>(u.cat||'Other')===ct).sort((a,b)=>stCls(a).localeCompare(stCls(b))||String(a.unit).localeCompare(String(b.unit)));
+   h+=`<div class="cat"><span>${esc(ct)}<small>${cu.filter(u=>u.status==='Serviceable').length}/${cu.length} ready</small></span><div class="tiles">${cu.map(u=>`<button class="t ${stCls(u)}${alerts(u).some(a=>a.x)?' al':''}" data-act="unit" data-id="${esc(u.id)}" title="${esc(u.unit+' · '+(u.type||'')+' · '+(u.status||''))}" aria-label="${esc(u.unit+', '+(u.status||''))}"></button>`).join('')}</div></div>`}
+  h+=`</section>`}
+ h+=`<div class="legend"><span><i style="background:var(--ok)"></i>Serviceable</span><span><i style="background:var(--bad)"></i>Out of service</span><span><i style="background:var(--away)"></i>Out of station</span><span><i style="background:var(--off)"></i>Disposal</span><span><i class="t al" style="width:12px;height:12px;background:var(--ok);display:inline-block"></i>Has an expired certificate</span></div></div>`;
+ h+=`<aside class="panel"><h3>On shift now</h3><div class="mu sm">${esc(c.s.k)} · ${esc(c.s.t)} · ${esc(fmt(c.day))}</div><div style="margin-top:10px">`;
+ h+=cur.length?cur.map(x=>{const cd=CODES[x.code];return`<div class="emp"><span>${esc(x.e.name)}</span><span class="pill ${cd?cd.c:'off'}">${cd?esc(cd.l):'Not marked'}</span></div>`}).join(''):'<div class="mu sm">No employees on this shift.</div>';
+ h+=`</div><div class="shifts">${SHIFTS.map(s=>{const l=by(s.k);return`<div class="${s.k===c.s.k?'cur':''}"><b>${l.filter(x=>x.code==='P').length}/${l.length}</b>${esc(s.k)}<br><span class="mu">${esc(s.t)}</span></div>`}).join('')}</div>
+ <p class="sm mu" style="margin:12px 0 0">Present / total for ${esc(fmt(c.day))}. Update attendance in the <a href="#roster">roster</a>.</p></aside></div></section>`;
+ const sorted=ALL.flatMap(alerts).sort((a,b)=>a.d-b.d);
+ h+=`<section class="band" style="padding-top:0"><div class="wrap"><h2>Certificates needing action</h2><p class="mu" style="margin:4px 0 12px">Expired, or due within the section's warning window (Non-Motorized 30 days, Motorized 60 days). Disposal units are excluded.</p>`;
+ h+=sorted.length?`<div class="scroll"><table class="stack"><thead><tr><th>Unit</th><th>Section</th><th>Type</th><th>Item</th><th>Expiry</th><th>Status</th></tr></thead><tbody>${sorted.slice(0,40).map(a=>`<tr data-act="unit" data-id="${esc(a.u.id)}"><td><b>${esc(a.u.unit)}</b></td><td>${esc(SEC[a.u.sec].name)}</td><td>${esc(a.u.type)}</td><td>${esc(a.l)}</td><td class="num">${a.yrs!=null?(a.x?'<span class="dl x">Over age</span>':`<span class="dl w">${esc(a.yrs)} left</span>`):esc(fmt(a.u[SEC[a.u.sec].dates.find(x=>x[1]===a.l)[0]]))+dlTag(a.u[SEC[a.u.sec].dates.find(x=>x[1]===a.l)[0]],SEC[a.u.sec].warn)}</td><td><span class="pill ${stCls(a.u)}">${esc(a.u.status)}</span></td></tr>`).join('')}</tbody></table></div>${sorted.length>40?`<p class="mu sm">Showing the 40 most urgent of ${sorted.length}. Use the alert filter in each register to see all.</p>`:''}`:'<p class="empty">Nothing expired or due soon.</p>';
+ h+=`</div></section>${aoaSec()}<section class="band" style="padding-top:0"><div class="wrap"><h2>Daily check · ${esc(fmt(curShift().day))}</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Section</th><th class="r">Units to check</th><th class="r">Checked</th><th class="r">OK</th><th class="r">Defect</th><th class="r">Down</th><th>Progress</th></tr></thead><tbody>`;
+ for(const k of Object.keys(SEC)){const el2=ALL.filter(u=>u.sec===k&&eligible(u)),ck=(S.checks[k+'_'+curShift().day]||{}).units||{};const rs=el2.map(u=>(ck[u.id]||{}).r).filter(Boolean);
+  const o=rs.filter(r=>r==='OK').length,b=rs.filter(r=>r==='NOK').length,d=rs.filter(r=>r==='D').length,p=el2.length?rs.length/el2.length*100:0;
+  h+=`<tr><td><a href="#check" data-act="gocheck" data-sec="${k}">${esc(SEC[k].name)}</a></td><td class="r num">${el2.length}</td><td class="r num">${rs.length}</td><td class="r num">${o}</td><td class="r num">${b}</td><td class="r num">${d}</td><td><div class="bar"><i style="width:${o/(el2.length||1)*100}%;background:var(--ok)"></i><i style="width:${b/(el2.length||1)*100}%;background:var(--bad)"></i><i style="width:${d/(el2.length||1)*100}%;background:var(--off)"></i></div><span class="sm mu">${Math.round(p)}%</span></td></tr>`}
+ h+=`</tbody></table></div></div></section>`;
+ h+=`<section class="band" style="padding-top:0"><div class="wrap"><h2>Status by category</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Section</th><th>Category</th><th class="r">Total</th><th class="r">Serviceable</th><th class="r">Out of service</th><th class="r">Out of station</th><th class="r">Disposal</th><th class="r">Expired</th><th class="r">Availability</th></tr></thead><tbody>`;
+ for(const k of Object.keys(SEC)){const us=ALL.filter(u=>u.sec===k);const cats=[...new Set(us.map(u=>u.cat||'Other'))].sort((a,b)=>{const i=SEC[k].cats.indexOf(a),j=SEC[k].cats.indexOf(b);return(i<0?99:i)-(j<0?99:j)});
+  for(const ct of cats){const cu=us.filter(u=>(u.cat||'Other')===ct),s=cu.filter(u=>u.status==='Serviceable').length,act=cu.filter(u=>u.status!=='Disposal').length;
+   h+=`<tr><td class="mu">${esc(SEC[k].name)}</td><td>${esc(ct)}</td><td class="r num">${cu.length}</td><td class="r num">${s}</td><td class="r num">${cu.filter(u=>stCls(u)==='bad').length}</td><td class="r num">${cu.filter(u=>u.status==='Out of Station').length}</td><td class="r num">${cu.filter(u=>u.status==='Disposal').length}</td><td class="r num">${cu.filter(u=>alerts(u).some(a=>a.x)).length}</td><td class="r num">${act?Math.round(s/act*100):0}%</td></tr>`}}
+ h+=`</tbody></table></div><p class="sm mu">Availability = serviceable ÷ units not in disposal.</p></div></section>`;
+ el.innerHTML=h}
+
+function aoaSec(){const es=[...S.emps.values()].filter(e=>e.active!==false);if(!es.length)return'';
+ const w=es.filter(e=>e.aoa&&daysLeft(e.aoa)<=AOAW).sort((a,b)=>daysLeft(a.aoa)-daysLeft(b.aoa)),none=es.filter(e=>!e.aoa).length;
+ return`<section class="band" style="padding-top:0"><div class="wrap"><h2>AOA licences to renew</h2><p class="mu" style="margin:4px 0 12px">Airside driving licences expired or expiring within ${AOAW} days. ${none?`${none} employee${none===1?' has':'s have'} no licence recorded. `:''}<a href="#aoa">Open AOA licences</a></p>
+ ${w.length?`<div class="scroll"><table class="stack"><thead><tr><th>Employee</th><th>Shift</th><th>Licence No.</th><th>Expiry</th></tr></thead><tbody>${w.map(e=>`<tr data-act="aoa" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b></td><td>${esc(e.shift||'')}</td><td>${esc(e.aoaNo||'—')}</td><td class="num">${esc(fmt(e.aoa))}${dlTag(e.aoa,AOAW)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty" style="padding:12px 0">No licences need renewal right now.</p>'}</div></section>`}
+
+/* ---------- Expiry dashboard ---------- */
+const XC={all:{n:'All Authorizations (TÜV · GACA · PM)',s:'authorization',all:1},tuv:{n:'TÜV Certification',s:'TÜV',k:{nm:'tuv',m:'tuv',rent:'tuv'}},sp:{n:'GACA Security Permit',s:'GACA Security',k:{nm:'gaca',m:'sp',rent:'sp'}},pm:{n:'Preventive Maintenance (PM)',s:'PM',k:{nm:'pm',m:'pm',rent:'pm'}}};
+const XS={own:['All owned GSE',['nm','m']],m:['Motorized',['m']],nm:['Non-Motorized',['nm']],rent:['Rented equipment',['rent']]};
+function xpMount(){const f=st.xp;
+ $('#main').innerHTML=`<section class="band"><div class="wrap"><div class="ctrl" style="margin-top:0">
+ <select id="xc" aria-label="Certificate">${Object.entries(XC).map(([k,v])=>`<option value="${k}"${f.cert===k?' selected':''}>${esc(v.n)}</option>`).join('')}</select>
+ <select id="xs" aria-label="Section">${Object.entries(XS).map(([k,v])=>`<option value="${k}"${f.sec===k?' selected':''}>${esc(v[0])}</option>`).join('')}</select>
+ <select id="xw" aria-label="Warning window">${[7,30,60].map(w=>`<option value="${w}"${f.win===w?' selected':''}>Due within ${w} days</option>`).join('')}</select>
+ <label class="sm" style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="xv"${f.valid?' checked':''} style="min-height:0;width:20px;height:20px"> Show valid units in tables</label><button class="btn pri" data-act="xpimg" style="margin-left:auto">Download image</button></div>
+ <div id="xpb"></div><p class="sm mu" style="margin-top:10px">Disposal units are not included. Use <b>Download image</b> to save the panel as one picture.</p></div></section>`;
+ $('#xc').onchange=e=>{f.cert=e.target.value;xpUpdate()};$('#xs').onchange=e=>{f.sec=e.target.value;xpUpdate()};
+ $('#xw').onchange=e=>{f.win=Number(e.target.value);xpUpdate()};$('#xv').onchange=e=>{f.valid=e.target.checked;xpUpdate()}}
+function xpUpdate(exp){exp=exp===true;const el=exp?null:$('#xpb');if(!exp&&!el)return;if(!S.ready.units){if(el)el.innerHTML='<p class="empty">Loading…</p>';return ''}
+ const f=st.xp,C=XC[f.cert],secs=XS[f.sec][1],W=f.win;
+ const all=[...S.units.values()].filter(u=>secs.includes(u.sec)&&u.status!=='Disposal');
+ const has=(sec,f)=>SEC[sec].dates.some(x=>x[0]===f),CL={tuv:'TÜV',sp:'GACA',gaca:'GACA',pm:'PM'};
+ const rows=[],nodate=[];for(const u of all){const ks=C.all?SEC[u.sec].dates.map(x=>x[0]):[C.k[u.sec]].filter(k=>has(u.sec,k));
+  for(const k of ks){const d=daysLeft(u[k]);if(d==null){nodate.push({u,k});continue}rows.push({u,k,d,date:u[k],s:d<0?'x':d<=W?'w':'g'})}}
+ const T=rows.length,X=rows.filter(r=>r.s==='x').length,D=rows.filter(r=>r.s==='w').length,G=T-X-D,pc=n=>T?Math.round(n/T*1000)/10:0;
+ const cats=[...new Set(rows.map(r=>r.u.cat||'Other'))].sort((a,b)=>rows.filter(r=>(r.u.cat||'Other')===b).length-rows.filter(r=>(r.u.cat||'Other')===a).length);
+ const n=new Date();
+ // donut
+ const R=70,CIRC=2*Math.PI*R;let off=0;const seg=[[X,'#d32f2f'],[D,'#f0b11a'],[G,'#2e9a4f']];
+ let arcs='',labels='';let acc=0;for(const[v,c]of seg){if(!v)continue;const len=v/T*CIRC;arcs+=`<circle r="${R}" cx="100" cy="100" fill="none" stroke="${c}" stroke-width="34" stroke-dasharray="${len} ${CIRC-len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`;
+  const mid=(acc+v/2)/T*2*Math.PI-Math.PI/2,lx=100+R*Math.cos(mid),ly=100+R*Math.sin(mid);if(v/T>=.07)labels+=`<text x="${lx.toFixed(1)}" y="${(ly+5).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${pc(v)}%</text>`;off+=len;acc+=v}
+ const donut=`<svg viewBox="0 0 200 200" role="img" aria-label="${X} expired, ${D} due, ${G} valid">${T?arcs:`<circle r="${R}" cx="100" cy="100" fill="none" stroke="rgba(255,255,255,.15)" stroke-width="34"/>`}${labels}<circle r="52" cx="100" cy="100" fill="#0b3d2f"/><text x="100" y="102" text-anchor="middle" font-size="38" font-weight="700" fill="#fff" font-family="Barlow Condensed">${T}</text><text x="100" y="124" text-anchor="middle" font-size="13" fill="#d9c294">${C.all?'Certificates':'Equipment'}</text></svg>`;
+ // category bars
+ const bars=cats.map(c=>{const rs=rows.filter(r=>(r.u.cat||'Other')===c),x=rs.filter(r=>r.s==='x').length,w=rs.filter(r=>r.s==='w').length,g=rs.length-x-w;
+  const part=(v,col)=>v?`<i style="width:${v/rs.length*100}%;background:${col}">${v}</i>`:'';
+  return`<div class="cb"><span>${esc(c)}<small>${C.all?(()=>{const n=new Set(rs.map(r=>r.u.id)).size;return`${n} unit${n===1?'':'s'} · ${rs.length} cert${rs.length===1?'':'s'}`})():`${rs.length} unit${rs.length===1?'':'s'}`}</small></span><div class="bx">${part(x,'#d32f2f')}${part(w,'#e0a113')}${part(g,'#2e9a4f')}</div><b>${rs.length}</b></div>`}).join('');
+ // tables
+ const tag=r=>r.s==='x'?`<span class="sp x">Expired${r.d<0?' '+(-r.d)+'d':''}</span>`:r.s==='w'?`<span class="sp w">${r.d===0?'Due today':r.d===1?'Due (1 day)':`Due (${r.d} days)`}</span>`:`<span class="sp g">Valid (${r.d} days)</span>`;
+ const hideOK=exp||!f.valid,okCats=hideOK?cats.filter(c=>rows.every(r=>(r.u.cat||'Other')!==c||r.s==='g')):[];
+ const okH=okCats.length?`<div class="xc okc"><h3>All valid beyond ${W} days</h3><p>${okCats.map(c=>`${esc(c)} <span>(${rows.filter(r=>(r.u.cat||'Other')===c).length})</span>`).join(' · ')}</p></div>`:'';
+ const tables=cats.filter(c=>!okCats.includes(c)).map(c=>{const rs=rows.filter(r=>(r.u.cat||'Other')===c).sort((a,b)=>a.d-b.d),all2=(f.valid&&!exp)?rs:rs.filter(r=>r.s!=='g'),show=exp?all2.slice(0,8):all2,cut=all2.length-show.length,hid=rs.length-all2.length;
+  return`<div class="xc"><h3>${esc(c)} <span style="font-weight:500;font-size:15px;color:#d9c294">(${(()=>{const n=C.all?new Set(rs.map(r=>r.u.id)).size:rs.length,u=n+' unit'+(n===1?'':'s');return C.all?u+' · '+rs.length+' cert'+(rs.length===1?'':'s'):u})()})</span></h3>${show.length?`<table><thead><tr><th>Unit</th>${C.all?'<th>Cert</th>':''}<th>Expiry date</th><th>Status</th></tr></thead><tbody>${show.map(r=>`<tr data-act="unit" data-id="${esc(r.u.id)}" style="cursor:pointer"><td><b>${esc(r.u.unit)}</b></td>${C.all?`<td>${CL[r.k]}</td>`:''}<td class="num">${esc(fmt(r.date))}</td><td>${tag(r)}</td></tr>`).join('')}</tbody></table>`:''}${cut?`<div class="more">+ ${cut} more expired / due</div>`:''}${hid?`<div class="more">+ ${hid} valid beyond ${W} days</div>`:''}</div>`}).join('');
+ // key actions
+ const ka=[];const urg=rows.filter(r=>r.s==='w').sort((a,b)=>a.d-b.d)[0];
+ const byC=s=>{const m={};rows.filter(r=>r.s===s).forEach(r=>m[CL[r.k]]=(m[CL[r.k]]||0)+1);return Object.entries(m).map(([k,v])=>v+' '+k).join(', ')};
+ if(X)ka.push(C.all?`Immediately renew ${X} expired authorizations (${byC('x')}).`:`Immediately renew ${X} expired ${C.s} authorization${X===1?'':'s'}.`);
+ if(urg)ka.push(`Prioritize ${urg.u.unit}${C.all?' '+CL[urg.k]:''} (${(urg.u.type||'').toLowerCase()}) — expires ${urg.d===0?'today':urg.d===1?'tomorrow':'in '+urg.d+' days'}.`);
+ if(D)ka.push(C.all?`Schedule renewals for ${D} authorizations due within ${W} days (${byC('w')}).`:`Schedule ${C.s} inspections for the ${D} unit${D===1?'':'s'} due within ${W} days.`);
+ if(nodate.length)ka.push(`Record ${nodate.length} missing ${C.all?'':C.s+' '}date${nodate.length===1?'':'s'} on file.`);
+ if(!ka.length)ka.push(`All ${C.all?'':C.s+' '}authorizations are valid beyond ${W} days.`);
+ const ico={t:'<path d="M12 8a4 4 0 100 8 4 4 0 000-8zm8.9 5.5l2-1.5-2-3.5-2.4.9a8 8 0 00-1.7-1L16.5 6h-4l-.4 2.5a8 8 0 00-1.7 1l-2.4-.9-2 3.5 2 1.5a8 8 0 000 2l-2 1.5 2 3.5 2.4-.9a8 8 0 001.7 1l.4 2.5h4l.4-2.5a8 8 0 001.7-1l2.4.9 2-3.5-2-1.5a8 8 0 000-2z" transform="translate(-2 -2)"/>',x:'<path d="M12 2L1 21h22L12 2zm-1 7h2v6h-2V9zm0 8h2v2h-2v-2z"/>',w:'<path d="M7 2v2H4a1 1 0 00-1 1v15a1 1 0 001 1h16a1 1 0 001-1V5a1 1 0 00-1-1h-3V2h-2v2H9V2H7zM5 9h14v10H5V9zm2 2v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zm-8 4v2h2v-2H7zm4 0v2h2v-2h-2z"/>',g:'<path d="M12 1L3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5l-9-4zm-1.5 15.5L6 12l1.4-1.4 3.1 3.1 6.1-6.1L18 9l-7.5 7.5z"/>'},ic=k=>`<svg class="ki" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">${ico[k]}</svg>`;
+ const certs=[...new Set(rows.map(r=>CL[r.k]))],cnt=(c,s)=>rows.filter(r=>CL[r.k]===c&&r.s===s).length;
+ const certH=C.all&&certs.length?`<table class="xt"><thead><tr><th>Certificate</th><th>Expired</th><th>Due ≤ ${W}d</th><th>Valid</th></tr></thead><tbody>${['TÜV','GACA','PM'].filter(c=>certs.includes(c)).map(c=>`<tr><td><b>${c==='GACA'?'GACA Security':c}</b></td><td><span class="sp x">${cnt(c,'x')}</span></td><td><span class="sp w">${cnt(c,'w')}</span></td><td><span class="sp g">${cnt(c,'g')}</span></td></tr>`).join('')}</tbody></table>`:'';
+ const nx=rows.filter(r=>r.d>=0).sort((a,b)=>a.d-b.d).slice(0,5);
+ const nextH=nx.length?`<h3 style="margin-top:14px">Next ${nx.length} to expire</h3><table class="xt"><tbody>${nx.map(r=>`<tr data-act="unit" data-id="${esc(r.u.id)}" style="cursor:pointer"><td><b>${esc(r.u.unit)}</b></td><td>${esc(r.u.cat||'')}</td>${C.all?`<td>${CL[r.k]}</td>`:''}<td class="num">${esc(fmt(r.date))}</td><td>${tag(r)}</td></tr>`).join('')}</tbody></table>`:'';
+ const mk=today().slice(0,7),mName=new Date(mk+'-01T12:00:00').toLocaleString('en-GB',{month:'short'}).toUpperCase();
+ let RN=0;for(const u of all){const ks=C.all?SEC[u.sec].dates.map(x=>x[0]):[C.k[u.sec]];for(const k of ks)if(u.ren&&String(u.ren[k]||'').slice(0,7)===mk)RN++}
+ const U=all.length,nu=s=>new Set(rows.filter(r=>r.s===s).map(r=>r.u.id)).size;
+ ico.c='<path d="M6 2h9l5 5v15H6V2zm8 1.5V8h4.5L14 3.5zM9 12v2h8v-2H9zm0 4v2h8v-2H9z"/>';
+ const kaH=`<div class="xc ka"><h3>Key Actions</h3>${ka.map(t=>`<div>${esc(t)}</div>`).join('')}</div>`;
+ const html=`<div class="xp${exp?' xpe':''}"><div class="xh"><div><h2>GSE Authorization Expiry Dashboard</h2><span class="pill">${esc(C.all?'TÜV · GACA Security · PM':C.n)} status · ${esc(XS[f.sec][0])} · Riyadh</span></div><div style="display:flex;gap:10px"><div class="asof ren"><small>RENEWED IN ${mName}</small><b>${RN}</b></div><div class="asof"><small>AS OF</small><b>${esc(fmt(ymd(n)).toUpperCase())}</b></div></div></div>
+ <div class="xk${C.all?' k5':''}"><div class="kc kt">${ic('t')}<span>Total Equipment</span><b>${U}</b><small>${C.all?'units (Disposal excluded)':T+' with a '+esc(C.s)+' date'}</small></div>${C.all?`<div class="kc ka2">${ic('c')}<span>Total Authorizations</span><b>${T}</b><small>certificates with a date</small></div>`:''}<div class="kc x">${ic('x')}<span>Expired</span><b>${X}</b><small>${pc(X)}%${C.all?' · '+nu('x')+' unit'+(nu('x')===1?'':'s'):''}</small></div><div class="kc w">${ic('w')}<span>Expiring within ${W} days</span><b>${D}</b><small>${pc(D)}%${C.all?' · '+nu('w')+' unit'+(nu('w')===1?'':'s'):''}</small></div><div class="kc g">${ic('g')}<span>Valid beyond ${W} days</span><b>${G}</b><small>${pc(G)}%</small></div></div>
+ <div class="xm"><div class="xc"><h3>Overall Authorization Status</h3><div class="dn">${donut}<div class="lg"><div><span><i style="background:#d32f2f"></i>Expired</span><b>${X} (${pc(X)}%)</b></div><div><span><i style="background:#f0b11a"></i>Due within ${W} days</span><b>${D} (${pc(D)}%)</b></div><div><span><i style="background:#2e9a4f"></i>Valid beyond ${W} days</span><b>${G} (${pc(G)}%)</b></div></div></div>${certH}${nextH}</div>
+ <div class="xc"><h3>Category Breakdown</h3>${bars||'<p class="sm">No dates recorded.</p>'}<div class="lg" style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:13px"><span><i style="background:#d32f2f"></i>Expired</span><span><i style="background:#e0a113"></i>Due within ${W} days</span><span><i style="background:#2e9a4f"></i>Valid beyond ${W} days</span></div></div></div>
+ <div class="xr">${tables}${okH}${exp?kaH:''}</div>${exp?'':kaH}
+ ${nodate.length?`<div class="xf">No ${C.all?'':esc(C.s)+' '}date on file (${nodate.length}): ${nodate.slice(0,30).map(o=>esc(o.u.unit)+(C.all?' '+CL[o.k]:'')).join(', ')}${nodate.length>30?' …':''}</div>`:''}<div class="xg">Generated ${esc(fmt(ymd(n)))} ${esc(hm(n.getTime()))} · Disposal units excluded · Developed by Meshal Abuhaimed · GSE Department Supervisor</div></div>`;if(exp)return html;el.innerHTML=html}
+let h2cP=null;
+function loadH2C(){if(window.html2canvas)return Promise.resolve();if(!h2cP)h2cP=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=ok;s.onerror=()=>{h2cP=null;no(new Error('lib'))};document.head.appendChild(s)});return h2cP}
+async function xpImage(b){if(b)b.disabled=true;const box=document.createElement('div');
+ try{const dl=DL;if(!dl){toast('Download is not available.');return}
+  await loadH2C();box.style.cssText='position:fixed;left:-20000px;top:0;width:1600px';box.innerHTML=xpUpdate(true);document.body.appendChild(box);
+  if(document.fonts&&document.fonts.ready)await document.fonts.ready;
+  const cv=await html2canvas(box.firstElementChild,{scale:1.5,backgroundColor:'#062f24',useCORS:true,logging:false});
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));const f=st.xp;
+  await dl.save({filename:`GSE_Expiry_${f.cert.toUpperCase()}_${XS[f.sec][0].replace(/[^A-Za-z]+/g,'_')}_${today()}.png`,data:blob});toast('Image saved');
+ }catch(e){const c=e&&e.code;toast(c==='declined'?'Download cancelled.':c==='rate_limited'?'A download is already open. Try again in a moment.':e&&e.message==='lib'?'Could not load the image tool. Check the connection and try again.':'Image failed. Please try again.')}
+ finally{box.remove();if(b)b.disabled=false}}
+
+/* ---------- AOA licences ---------- */
+const sta=e=>!e.aoa?'none':daysLeft(e.aoa)<0?'x':daysLeft(e.aoa)<=AOAW?'w':'ok';
+function aoaMount(){const f=st.aoa;
+ $('#main').innerHTML=`<section class="band"><div class="wrap"><h2>AOA licences</h2><p class="mu" style="margin:4px 0 0" id="ac">Airside driving licence for each employee: number, expiry date and a photo of the card. Tap a row to update it.</p>
+ <div class="ctrl"><input type="search" id="aq" placeholder="Search name or licence number" value="${esc(f.q)}" aria-label="Search">
+ <select id="as" aria-label="Status"><option value="">All employees</option><option value="x"${f.s==='x'?' selected':''}>Expired</option><option value="w"${f.s==='w'?' selected':''}>Expiring within ${AOAW} days</option><option value="ok"${f.s==='ok'?' selected':''}>Valid</option><option value="none"${f.s==='none'?' selected':''}>No licence recorded</option></select>
+ <select id="ash" aria-label="Shift"><option value="">All shifts</option>${SHIFTS.map(s=>`<option${f.sh===s.k?' selected':''}>${esc(s.k)}</option>`).join('')}</select></div><div id="at"></div></div></section>`;
+ $('#aq').addEventListener('input',e=>{f.q=e.target.value;aoaUpdate()});$('#as').addEventListener('input',e=>{f.s=e.target.value;aoaUpdate()});$('#ash').addEventListener('input',e=>{f.sh=e.target.value;aoaUpdate()})}
+function aoaUpdate(){if(!$('#at'))return;if(!S.ready.emps){$('#at').innerHTML='<p class="empty">Loading…</p>';return}
+ const f=st.aoa,qq=f.q.trim().toLowerCase(),all=[...S.emps.values()].filter(e=>e.active!==false);
+ const cnt=k=>all.filter(e=>sta(e)===k).length;
+ let es=all;if(qq)es=es.filter(e=>[e.name,e.aoaNo].join(' ').toLowerCase().includes(qq));if(f.s)es=es.filter(e=>sta(e)===f.s);if(f.sh)es=es.filter(e=>e.shift===f.sh);
+ es.sort((a,b)=>(a.aoa?daysLeft(a.aoa):1e9)-(b.aoa?daysLeft(b.aoa):1e9)||String(a.name).localeCompare(String(b.name)));
+ $('#at').innerHTML=`<p class="sm" style="margin:0 0 10px"><b>${all.length}</b> employees · <span style="color:var(--bad)">${cnt('x')} expired</span> · <span style="color:var(--warn)">${cnt('w')} expiring soon</span> · <span style="color:var(--ok)">${cnt('ok')} valid</span> · ${cnt('none')} not recorded</p>`+
+ (es.length?`<table class="stack"><thead><tr><th>Employee</th><th>Shift</th><th>Licence No.</th><th>Expiry</th><th>Photo</th></tr></thead><tbody>${es.map(e=>`<tr data-act="aoa" data-id="${esc(e.id)}"><td><b>${esc(e.name)}</b></td><td>${esc(e.shift||'')}</td><td>${esc(e.aoaNo||'—')}</td><td class="num">${e.aoa?esc(fmt(e.aoa))+dlTag(e.aoa,AOAW):'<span class="mu">Not recorded</span>'}</td><td>${e.aoaImg?`<img src="/_blob/${esc(e.aoaImg)}" alt="Licence photo" style="width:64px;height:42px;object-fit:cover;border-radius:5px;border:1px solid var(--ln);display:block">`:'<span class="mu">—</span>'}</td></tr>`).join('')}</tbody></table>`:'<p class="empty">No employees match these filters.</p>')}
+function aoaDlg(id){const e=S.emps.get(id);if(!e)return;const ro=!canWrite;let img=e.aoaImg||'',imgD='';
+const pic=()=>imgD?`<a href="${imgD}" download="AOA_${esc(e.name.replace(/[^A-Za-z0-9]+/g,'_'))}.jpg"><img src="${imgD}" alt="Licence photo" style="width:100%;max-height:260px;object-fit:contain;border-radius:8px;border:1px solid var(--ln);background:var(--sf)"></a>`:img?'<div class="empty" style="padding:20px">Loading photo…</div>':'<div class="empty" style="padding:20px;border:1px dashed var(--ln);border-radius:8px">No photo yet</div>';
+ openDlg(`${esc(e.name)} · AOA licence`,`<form id="lf" class="fg"><label>Licence No.<input name="aoaNo" value="${esc(e.aoaNo||'')}"${ro?' readonly':''}></label><label>Expiry date<input type="date" name="aoa" value="${esc(e.aoa||'')}"${ro?' readonly':''}></label></form>
+ ${e.aoa?`<p class="sm" style="margin:8px 0 0">${esc(fmt(e.aoa))}${dlTag(e.aoa,AOAW)}</p>`:''}
+ <div style="margin-top:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Licence photo</div><div id="lpic">${pic()}</div>
+ <div class="acts" style="margin-top:10px" id="lact"></div><p class="sm mu" id="lmsg" style="margin:6px 0 0"></p></div>`,
+ ro?'<span class="mu sm">View-only access</span><button class="btn" data-act="close">Close</button>':'<span></span><span class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="lsave">Save</button></span>');
+ if(img)db.doc('aoaimg/'+id).get().then(s=>{imgD=s.exists?s.data().d||'':'';if(!imgD)img='';const p=$('#lpic');if(p)p.innerHTML=pic()}).catch(()=>{});
+ if(ro)return;
+ (()=>{const box=$('#lact');if(!box)return;
+  box.innerHTML=`<label class="btn" style="display:inline-flex;align-items:center">${img?'Replace photo':'Upload photo'}<input type="file" id="lfile" accept="image/*" style="display:none"></label>${img?'<button type="button" class="btn" id="lrm" style="color:var(--bad)">Remove photo</button>':''}`;
+  $('#lfile').onchange=async ev=>{const fl=ev.target.files[0];if(!fl)return;if(!/^image\//.test(fl.type)){$('#lmsg').textContent='Use a photo (JPG or PNG).';return}
+   $('#lmsg').textContent='Saving…';try{const d=await shrink(fl);await db.doc('aoaimg/'+id).set({d,t:Date.now()});await serial('employees/'+id,()=>db.doc('employees/'+id).update({aoaImg:'fs'}));img='fs';imgD=d;$('#lpic').innerHTML=pic();$('#lmsg').textContent='Photo saved.';logEv(`AOA licence photo uploaded for ${e.name}`)}
+   catch(er){$('#lmsg').textContent=er&&er.message==='big'?'Photo is too large. Try a closer photo.':'Saving failed. Please try again.'}};
+  const rm=$('#lrm');if(rm)rm.onclick=async ev=>{const b=ev.currentTarget;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to remove';return}
+   try{await serial('employees/'+id,()=>db.doc('employees/'+id).update({aoaImg:''}));try{await db.doc('aoaimg/'+id).delete()}catch(x){}img='';imgD='';$('#lpic').innerHTML=pic();b.remove();$('#lmsg').textContent='Photo removed.';logEv(`AOA licence photo removed for ${e.name}`)}catch(er){fail(er)}}})();
+ $('#lsave').onclick=async()=>{if(!guard())return;const fd=Object.fromEntries(new FormData($('#lf')));const no=String(fd.aoaNo||'').trim(),dt=String(fd.aoa||'').trim();
+  const ch=[no!==(e.aoaNo||'')?'licence no.':'',dt!==(e.aoa||'')?'expiry '+(dt?fmt(dt):'removed'):''].filter(Boolean);
+  try{if(ch.length){await serial('employees/'+id,()=>db.doc('employees/'+id).update({aoaNo:no,aoa:dt}));logEv(`AOA licence ${e.name}: ${ch.join(', ')}`)}dlg.close();toast('Saved')}catch(er){fail(er)}}}
+
+/* ---------- Registers ---------- */
+function regMount(k){const c=SEC[k],f=st.reg[k];
+ $('#main').innerHTML=`<section class="band"><div class="wrap"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:end"><div><h2>${esc(c.name)} register</h2><p class="mu" style="margin:4px 0 0" id="rc"></p></div><div class="acts"><button class="btn" data-act="csv" data-sec="${k}">Copy as CSV</button><button class="btn pri" data-act="addunit" data-sec="${k}">Add unit</button></div></div>
+ <div class="ctrl"><input type="search" id="rq" placeholder="Search unit, type, asset, serial, remarks" value="${esc(f.q)}" aria-label="Search">
+ <select id="rs" aria-label="Status"><option value="">All statuses</option>${c.statuses.map(s=>`<option${f.s===s?' selected':''}>${esc(s)}</option>`).join('')}</select>
+ <select id="rcat" aria-label="Category"><option value="">All categories</option></select>
+ <select id="ra" aria-label="Alerts"><option value="">All units</option><option value="x"${f.a==='x'?' selected':''}>Expired</option><option value="w"${f.a==='w'?' selected':''}>Due soon</option><option value="any"${f.a==='any'?' selected':''}>Any alert</option>${KPI_SECS.includes(k)?c.dates.map(([dk,dl])=>`<option value="x:${dk}"${f.a==='x:'+dk?' selected':''}>${esc(dl)} expired</option><option value="w:${dk}"${f.a==='w:'+dk?' selected':''}>${esc(dl)} due ≤ ${c.warn}d</option>`).join('')+(c.maxAge?`<option value="x:age"${f.a==='x:age'?' selected':''}>Over age (GACA 15 yrs)</option><option value="w:age"${f.a==='w:age'?' selected':''}>GACA ≤ 2 yrs left</option>`:''):''}</select>
+ <select id="ro" aria-label="Sort"><option value="unit">Sort: unit no.</option><option value="urg"${f.o==='urg'?' selected':''}>Sort: most urgent</option><option value="cat"${f.o==='cat'?' selected':''}>Sort: category</option></select>${c.fields.some(x=>x[0]==='own')?`<select id="rown" aria-label="Ownership"><option value="">Owned & rented</option><option value="Owned"${f.w==='Owned'?' selected':''}>Owned only</option><option value="Rented"${f.w==='Rented'?' selected':''}>Rented only</option></select>`:''}</div>
+ <div id="rt"></div></div></section>`;
+ if(KPI_SECS.includes(k)){const x=document.createElement('div');x.id='rk';$('#main .wrap').insertBefore(x,$('#main .ctrl'))}
+ const on=(id,key)=>$('#'+id).addEventListener('input',e=>{f[key]=e.target.value;regUpdate(k)});on('rq','q');on('rs','s');on('rcat','c');on('ra','a');on('ro','o');if($('#rown'))on('rown','w')}
+function regRows(k){const f=st.reg[k],qq=f.q.trim().toLowerCase();
+ let us=[...S.units.values()].filter(u=>u.sec===k);
+ if(qq)us=us.filter(u=>[u.unit,u.type,u.cat,u.asset,u.remarks,u.model,u.serial,u.pn,u.make,u.vendor,u.own].join(' ').toLowerCase().includes(qq));
+ if(f.s)us=us.filter(u=>u.status===f.s);if(f.c)us=us.filter(u=>(u.cat||'Other')===f.c);
+ if(f.w)us=us.filter(u=>(u.own||'Owned')===f.w);if(f.a&&f.a.includes(':')){const[m,dk]=f.a.split(':');us=us.filter(u=>{if(u.status==='Disposal')return false;if(dk==='age'){const r=remYrs(u);return r!=null&&(m==='x'?r<=0:r>0&&r<=2)}const d=daysLeft(u[dk]);return d!=null&&(m==='x'?d<0:d>=0&&d<=SEC[k].warn)})}else if(f.a)us=us.filter(u=>{const a=alerts(u);return f.a==='x'?a.some(x=>x.x):f.a==='w'?a.some(x=>!x.x):a.length});
+ const urg=u=>Math.min(...alerts(u).map(a=>a.d),99999);
+ us.sort(f.o==='urg'?(a,b)=>urg(a)-urg(b):f.o==='cat'?(a,b)=>String(a.cat).localeCompare(String(b.cat))||String(a.unit).localeCompare(String(b.unit),undefined,{numeric:true}):(a,b)=>String(a.unit).localeCompare(String(b.unit),undefined,{numeric:true}));
+ return us}
+const KPI_SECS=['nm','m','rent'];
+const remYrs=u=>{const L=life(u);return L?L.r:null};
+function regKpi(k){const el=$('#rk');if(!el||!S.ready.units)return;const f=st.reg[k],us=[...S.units.values()].filter(u=>u.sec===k);
+ const n=fn=>us.filter(fn).length,ok=n(u=>u.status==='Serviceable'),act=n(u=>u.status!=='Disposal');
+ const t=[['all','Total units',us.length],['s:Serviceable','Serviceable',ok],...SEC[k].down.map(d=>['s:'+d,d,n(u=>u.status===d)]),['s:Out of Station','Out of station',n(u=>u.status==='Out of Station')],['s:Disposal','Disposal',n(u=>u.status==='Disposal')],
+  ['','Availability',(act?Math.round(ok/act*100):0)+'%'],
+  ...SEC[k].dates.flatMap(([dk,dl])=>{const dd=u=>u.status==='Disposal'?null:daysLeft(u[dk]);return[['a:x:'+dk,(dk==='pm'?'PM overdue':dl+' expired'),n(u=>{const d=dd(u);return d!=null&&d<0})],['a:w:'+dk,dl+' due ≤ '+SEC[k].warn+'d',n(u=>{const d=dd(u);return d!=null&&d>=0&&d<=SEC[k].warn})]]}),
+  ...(SEC[k].maxAge?[['a:x:age','Over age (GACA 15 yrs)',n(u=>{if(u.status==='Disposal')return false;const r=remYrs(u);return r!=null&&r<=0})],['a:w:age','GACA ≤ 2 yrs left',n(u=>{if(u.status==='Disposal')return false;const r=remYrs(u);return r!=null&&r>0&&r<=2})]]:[])];
+ const cur=f.a?'a:'+f.a:f.s?'s:'+f.s:(!f.q&&!f.c?'all':'');
+ el.innerHTML=`<div class="figs kp">${t.map(([v,l,x])=>v?`<button data-act="rk" data-sec="${k}" data-v="${esc(v)}" aria-pressed="${cur===v}"${v.startsWith('a:x')&&x>0?' class="kx"':v.startsWith('a:w')&&x>0?' class="kw"':''}><b>${esc(x)}</b><span>${esc(l)}</span></button>`:`<div><b>${esc(x)}</b><span>${esc(l)}</span></div>`).join('')}</div>`}
+function regUpdate(k){regKpi(k);const c=SEC[k],sel=$('#rcat');if(!sel)return;
+ const cats=[...new Set([...c.cats,...[...S.units.values()].filter(u=>u.sec===k).map(u=>u.cat||'Other')])];
+ const cv=st.reg[k].c;sel.innerHTML=`<option value="">All categories</option>`+cats.map(x=>`<option${x===cv?' selected':''}>${esc(x)}</option>`).join('');
+ if(!S.ready.units){$('#rt').innerHTML='<p class="empty">Loading…</p>';return}
+ const us=regRows(k),tot=[...S.units.values()].filter(u=>u.sec===k).length;
+ $('#rc').textContent=`${us.length} of ${tot} units shown · tap a row to view or edit`;
+ const dc=c.dates.map(d=>`<th>${esc(d[1])}</th>`).join('');
+ $('#rt').innerHTML=us.length?`<table class="stack"><thead><tr><th>Unit</th><th>${k!=='nm'?'Description':'Type'}</th><th>Category</th><th>Status</th>${dc}${c.maxAge?'<th>Age / life left</th>':''}<th>Remarks</th></tr></thead><tbody>${us.map(u=>{
+  let age='';if(c.maxAge){const L=life(u);age=`<td class="num">${L?`${esc(L.a)}<span class="dl ${L.r<=0?'x':L.r<=2?'w':'g'}" title="Life ends ${esc(L.end)}">${esc(L.l)}</span>`:'—'}</td>`}
+  return`<tr data-act="unit" data-id="${esc(u.id)}"><td><b>${esc(u.unit)}</b>${u.own==='Rented'?` <span class="pill away" title="${esc(u.vendor||'')}">Rented</span>`:''}${u.vendor||u.asset||u.serial?`<div class="sm mu">${[u.vendor,u.asset,u.serial?'S/N '+u.serial:''].filter(Boolean).map(esc).join(' · ')}</div>`:''}</td><td>${esc(u.type)}</td><td>${esc(u.cat)}</td><td><span class="pill ${stCls(u)}">${esc(u.status||'—')}</span></td>${c.dates.map(d=>`<td class="num">${esc(fmt(u[d[0]]))}${u.status==='Disposal'?'':dlTag(u[d[0]],c.warn)}</td>`).join('')}${age}<td class="sm">${esc(u.remarks)}</td></tr>`}).join('')}</tbody></table>`:`<p class="empty">${tot?'No units match these filters.':'No units in this register yet. Use “Add unit” to start.'}</p>`}
+
+/* ---------- Daily check ---------- */
+function chkMount(){const f=st.chk,min=new Date();if(f.auto){const cs=curShift();f.date=cs.day;f.sh=cs.s.k}min.setDate(min.getDate()-40);
+ $('#main').innerHTML=`<section class="band"><div class="wrap"><h2>Daily inspection check</h2><p class="mu" style="margin:4px 0 0">Tap OK, NOK or Down for each unit, or open a unit to record item-by-item results, the defect and action taken. Disposal and out-of-station units are not listed.</p>
+ <div class="ctrl"><div class="seg" role="group" aria-label="Section">${Object.keys(SEC).map(k=>`<button data-act="chksec" data-sec="${k}" aria-pressed="${f.sec===k}">${esc(SEC[k].name)}</button>`).join('')}</div>
+ <input type="date" id="cd" value="${esc(f.date)}" max="${today()}" min="${ymd(min)}" aria-label="Date">
+ <select id="cs" aria-label="Shift">${SHIFTS.map(s=>`<option${s.k===f.sh?' selected':''}>${esc(s.k)}</option>`).join('')}</select>
+ <input type="search" id="cq" placeholder="Search unit or type" value="${esc(f.q)}" aria-label="Search">
+ <select id="cf" aria-label="Show"><option value="">All units</option><option value="todo"${f.f==='todo'?' selected':''}>Not checked</option><option value="NOK"${f.f==='NOK'?' selected':''}>Defects</option></select>
+ <button class="btn" data-act="allok">Mark remaining OK</button></div>
+ <div id="csum" class="sm" style="margin-bottom:8px"></div><div id="ct"></div></div></section>`;
+ $('#cd').addEventListener('change',e=>{if(e.target.value){f.date=e.target.value;f.auto=false;chkUpdate()}});
+ $('#cs').addEventListener('change',e=>{f.sh=e.target.value;f.auto=false});
+ $('#cq').addEventListener('input',e=>{f.q=e.target.value;chkUpdate()});$('#cf').addEventListener('input',e=>{f.f=e.target.value;chkUpdate()})}
+function chkList(){const f=st.chk;return[...S.units.values()].filter(u=>u.sec===f.sec&&eligible(u)).sort((a,b)=>String(a.cat).localeCompare(String(b.cat))||String(a.unit).localeCompare(String(b.unit),undefined,{numeric:true}))}
+function chkUpdate(){const f=st.chk;if(!$('#ct'))return;for(const b of document.querySelectorAll('[data-act=chksec]'))b.setAttribute('aria-pressed',b.dataset.sec===f.sec);
+ if(!S.ready.units){$('#ct').innerHTML='<p class="empty">Loading…</p>';return}
+ const all=chkList(),ck=(S.checks[f.sec+'_'+f.date]||{}).units||{};const rs=all.map(u=>(ck[u.id]||{}).r).filter(Boolean);
+ $('#csum').innerHTML=`<b>${esc(SEC[f.sec].name)} · ${esc(fmt(f.date))}</b> — ${all.length} units · ${rs.length} checked · <span style="color:var(--ok)">${rs.filter(r=>r==='OK').length} OK</span> · <span style="color:var(--bad)">${rs.filter(r=>r==='NOK').length} NOK</span> · ${rs.filter(r=>r==='D').length} down · ${all.length-rs.length} not checked`;
+ const qq=f.q.trim().toLowerCase();let us=all;if(qq)us=us.filter(u=>[u.unit,u.type,u.cat].join(' ').toLowerCase().includes(qq));
+ if(f.f==='todo')us=us.filter(u=>!(ck[u.id]||{}).r);if(f.f==='NOK')us=us.filter(u=>(ck[u.id]||{}).r==='NOK');
+ resolveNames(Object.values(ck).map(x=>x.by));
+ $('#ct').innerHTML=us.length?`<table class="stack"><thead><tr><th>Unit</th><th>Type</th><th>Result</th><th>Checked by</th><th>Defect / action</th><th></th></tr></thead><tbody>${us.map(u=>{const x=ck[u.id]||{};const b=(r,l,c)=>`<button class="cbtn ${c}${x.r===r?' on':''}" data-act="chk" data-id="${esc(u.id)}" data-r="${r}" aria-pressed="${x.r===r}">${l}</button>`;
+  return`<tr><td><b>${esc(u.unit)}</b><div class="sm mu">${esc(u.cat)}</div></td><td>${esc(u.type)}</td><td><div class="acts">${b('OK','OK','ok')}${b('NOK','NOK','bad')}${b('D','Down','off')}</div></td><td class="sm">${x.r?`${esc(nm(x.by))} · ${esc(x.sh||'')} ${x.t?esc(hm(x.t)):''}`:''}</td><td class="sm">${esc(x.note||'')}${x.hm?` <span class="mu">· ${esc(x.hm)} h</span>`:''}</td><td><button class="btn" data-act="chkd" data-id="${esc(u.id)}">Details</button></td></tr>`}).join('')}</tbody></table>`:'<p class="empty">No units to show.</p>'}
+async function saveChk(uid,data,label){if(!guard())return;const f=st.chk,path='checks/'+f.sec+'_'+f.date;
+ try{await upsert(path,{sec:f.sec,date:f.date,units:{[uid]:{...data,sh:f.sh,by:me||'',t:Date.now()}}});const u=S.units.get(uid);logEv(`Daily check ${f.date}: ${u?u.unit:uid} → ${label}`)}catch(e){fail(e)}}
+
+/* ---------- Roster ---------- */
+function rost(){const mk=st.month,[y,m]=mk.split('-').map(Number),N=new Date(y,m,0).getDate(),days=(S.roster[mk]&&S.roster[mk].days)||{},td=today();
+ const emps=[...S.emps.values()].filter(e=>e.active!==false).sort((a,b)=>(a.o||0)-(b.o||0)||String(a.name).localeCompare(String(b.name)));
+ let h=`<section class="band"><div class="wrap"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:end"><div><h2>Attendance roster</h2><p class="mu" style="margin:4px 0 0">Tap a cell to mark attendance. Tap a name to edit the employee, change their shift or set their weekly days off. “Fill weekly days off” marks D/O on those weekdays for the whole month, without touching cells already filled.</p></div>
+ <div class="acts"><button class="btn" data-act="mon" data-d="-1" aria-label="Previous month">‹</button><span class="btn" style="display:inline-flex;align-items:center;cursor:default">${esc(MONL[m-1])} ${y}</span><button class="btn" data-act="mon" data-d="1" aria-label="Next month">›</button><button class="btn" data-act="filloff">Fill weekly days off</button><button class="btn pri" data-act="emp">Add employee</button></div></div>
+ <div class="legend">${Object.values(CODES).map(c=>`<span><b>${esc(c.t)}</b> ${esc(c.l)}</span>`).join('')}</div>`;
+ if(!S.ready.emps){$('#main').innerHTML=h+'<p class="empty">Loading…</p></div></section>';return}
+ if(!emps.length){$('#main').innerHTML=h+'<p class="empty">No employees yet. Use “Add employee”.</p></div></section>';return}
+ const dl=[...Array(N)].map((_,i)=>i+1);
+ h+=`<div class="scroll" style="margin-top:14px"><table class="rost"><thead><tr><th style="text-align:left;padding-left:10px">Employee</th>${dl.map(d=>{const ds=mk+'-'+pad(d);return`<th class="${ds===td?'today':''}">${WD[new Date(y,m-1,d).getDay()].slice(0,2)}<br>${d}</th>`}).join('')}<th>✓</th><th>✗</th><th>CDO</th><th>Sick</th><th>A/L</th></tr></thead><tbody>`;
+ for(const s of SHIFTS){const g=emps.filter(e=>e.shift===s.k);if(!g.length)continue;
+  h+=`<tr class="grp"><td colspan="${N+6}">${esc(s.k)} · ${esc(s.t)}</td></tr>`;
+  for(const e of g){const r=days[e.id]||{},cnt=c=>Object.values(r).filter(v=>v===c).length;
+   h+=`<tr><td class="nm" data-act="emp" data-id="${esc(e.id)}">${esc(e.name)}${(e.off||[]).length?`<div class="mu" style="font-weight:500;font-size:13px">Off: ${(e.off||[]).slice().sort().map(i=>WD[i]).join(', ')}</div>`:''}${e.aoa?`<div class="mu" style="font-weight:500;font-size:13px">AOA: ${esc(fmt(e.aoa))}${dlTag(e.aoa,AOAW)}</div>`:''}</td>${dl.map(d=>{const v=r[String(d)]||'',c=CODES[v];return`<td><button class="rc ${c?esc(v):''}" data-act="cell" data-e="${esc(e.id)}" data-d="${d}" aria-label="${esc(e.name)} ${d}: ${c?esc(c.l):'not marked'}">${c?esc(c.t):''}</button></td>`}).join('')}<td class="num">${cnt('P')}</td><td class="num">${cnt('A')}</td><td class="num">${cnt('CDO')}</td><td class="num">${cnt('S')}</td><td class="num">${cnt('AL')}</td></tr>`}}
+ const other=emps.filter(e=>!SHIFTS.some(s=>s.k===e.shift));if(other.length)h+=`<tr class="grp"><td colspan="${N+6}">No shift set: ${other.map(e=>esc(e.name)).join(', ')}</td></tr>`;
+ h+=`<tr class="grp"><td>Total present</td>${dl.map(d=>`<td style="text-align:center;padding:6px 0">${emps.filter(e=>(days[e.id]||{})[String(d)]==='P').length}</td>`).join('')}<td colspan="5"></td></tr></tbody></table></div></div></section>`;
+ $('#main').innerHTML=h}
+
+/* ---------- Activity ---------- */
+function logView(){let h=`<section class="band"><div class="wrap"><h2>Activity</h2><p class="mu" style="margin:4px 0 0">Every change made on the board, newest first. The last 14 days with activity are shown.</p>
+ <div class="panel" style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><span><b>Backup</b><br><span class="sm mu">Download every unit, employee, roster, AOA licence, daily check and change as one Excel file. Recommended once a week.</span></span><button class="btn pri" data-act="backup">Download backup (Excel)</button></div>`;
+ if(!S.ready.log){$('#main').innerHTML=h+'<p class="empty">Loading…</p></div></section>';return}
+ if(!S.log.length){$('#main').innerHTML=h+'<p class="empty">No changes recorded yet.</p></div></section>';return}
+ const ids=[];for(const d of S.log){const es=Object.values(d.e||{}).sort((a,b)=>b.t-a.t);es.forEach(x=>ids.push(x.by));
+  h+=`<div class="logd"><h3>${esc(fmt(d.date))}</h3>${es.map(x=>`<div class="le"><span class="num mu">${esc(hm(x.t))}</span><span>${esc(nm(x.by))}</span><span>${esc(x.x)}</span></div>`).join('')}</div>`}
+ resolveNames(ids);$('#main').innerHTML=h+'</div></section>'}
+
+/* ---------- Dialogs ---------- */
+const dlg=$('#dlg');
+function openDlg(title,body,foot){dlg.innerHTML=`<div class="dh"><h3>${title}</h3><button data-act="close" aria-label="Close">×</button></div><div class="db">${body}</div>${foot?`<div class="df">${foot}</div>`:''}`;if(!dlg.open)dlg.showModal()}
+dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
+function unitDlg(id,sec){const u=id?S.units.get(id):{sec,status:'Serviceable'};if(!u)return;const c=SEC[u.sec];const ro=!canWrite;
+ const cats=[...new Set([...c.cats,...[...S.units.values()].filter(x=>x.sec===u.sec).map(x=>x.cat).filter(Boolean)])];
+ const fld=([k,l,t])=>{const v=u[k]??'';let inp;
+  if(t==='mon')inp=`<select name="${k}"${ro?' disabled':''}><option value="">— not known —</option>${MON.map((m,i)=>`<option value="${i+1}"${String(i+1)===String(v)?' selected':''}>${m}</option>`).join('')}</select>`;else
+  if(t==='own')inp=`<select name="${k}"${ro?' disabled':''}>${['Owned','Rented'].map(s=>`<option${s===(v||'Owned')?' selected':''}>${s}</option>`).join('')}</select>`;
+  else if(t==='status')inp=`<select name="${k}"${ro?' disabled':''}>${c.statuses.map(s=>`<option${s===v?' selected':''}>${esc(s)}</option>`).join('')}</select>`;
+  else if(t==='cat')inp=`<input name="${k}" list="catl" value="${esc(v)}"${ro?' readonly':''}><datalist id="catl">${cats.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
+  else if(t==='long')inp=`<textarea name="${k}" rows="2"${ro?' readonly':''}>${esc(v)}</textarea>`;
+  else if(t==='date')inp=`<input type="date" name="${k}" value="${esc(v)}"${ro?' readonly':''}>${v?`<span class="sm mu">${esc(fmt(v))}${dlTag(v,c.warn)}</span>`:''}`;
+  else inp=`<input name="${k}" ${t==='num'?'inputmode="numeric"':''} value="${esc(v)}"${k==='unit'?' required':''}${ro?' readonly':''}>`;
+  return`<label class="${t==='long'?'w':''}">${esc(l)}${inp}</label>`};
+ const al=id?alerts(u):[];
+ openDlg(id?esc(u.unit):'New '+esc(c.name.toLowerCase())+' unit',`${al.length?`<p style="margin:0 0 12px">${al.map(a=>`<span class="dl ${a.x?'x':'w'}" style="margin:0 6px 4px 0">${esc(a.l)}: ${a.yrs!=null?(a.x?'over age':esc(a.yrs)+' left'):(a.x?esc(-a.d)+' days over':esc(a.d)+' days left')}</span>`).join('')}</p>`:''}
+ <form id="uf" class="fg">${c.fields.map(fld).join('')}</form>${id&&u.by?`<p class="sm mu" style="margin:12px 0 0">Last changed by ${esc(nm(u.by))}${u.t?' on '+esc(fmt(ymd(new Date(u.t))))+' '+esc(hm(u.t)):''}</p>`:''}`,
+ ro?'<span class="mu sm">View-only access</span><button class="btn" data-act="close">Close</button>':`${id?'<button class="btn" id="udel" style="color:var(--bad)">Delete unit</button>':'<span></span>'}<span class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="usave">Save</button></span>`);
+ if(u.by)resolveNames([u.by]);if(ro)return;
+ $('#usave').onclick=async()=>{const fm=$('#uf');if(!fm.reportValidity())return;const fd=Object.fromEntries(new FormData(fm));const d={sec:u.sec};
+  for(const[k]of c.fields){const v=String(fd[k]??'').trim();if(v)d[k]=v}
+  if(!d.unit)return;const dup=[...S.units.values()].find(x=>x.sec===u.sec&&x.id!==id&&String(x.unit).toLowerCase()===d.unit.toLowerCase()&&d.unit!=='N/A');if(dup){toast('Unit '+d.unit+' already exists.');return}
+  if(!guard())return;d.by=me||'';d.t=Date.now();if(u.src)d.src=u.src;
+  {const ren={...(u.ren||{})};for(const[k]of c.dates||[])if(u[k]&&d[k]&&d[k]>u[k])ren[k]=today();if(Object.keys(ren).length)d.ren=ren}
+  let nid=id;if(!nid){const base=u.sec+'-'+d.unit.replace(/[^A-Za-z0-9_.~:@+-]/g,'-');nid=base;let i=2;while(S.units.has(nid))nid=base+'-'+i++}
+  $('#usave').disabled=true;
+  try{await serial('units/'+nid,()=>db.doc('units/'+nid).set(d));dlg.close();toast('Saved');
+   const ch=id?c.fields.filter(([k])=>(u[k]??'')!==(d[k]??'')).map(([k,l])=>k==='status'?`status ${u.status||'—'} → ${d.status}`:l):[];
+   logEv(id?`${d.unit}: changed ${ch.join(', ')||'nothing'}`:`Added ${c.name} unit ${d.unit}`)}catch(e){fail(e);$('#usave').disabled=false}};
+ if(id)$('#udel').onclick=async e=>{const b=e.currentTarget;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Click again to delete';return}
+  if(!guard())return;try{await serial('units/'+id,()=>db.doc('units/'+id).delete());dlg.close();toast('Deleted');logEv(`Deleted ${c.name} unit ${u.unit}`)}catch(er){fail(er)}}}
+function chkDlg(uid){const u=S.units.get(uid);if(!u)return;const c=SEC[u.sec],f=st.chk,x=((S.checks[f.sec+'_'+f.date]||{}).units||{})[uid]||{},it={...(x.it||{})};
+ const row=(l,i)=>`<div class="item"><span>${esc(l)}</span><span class="acts">${[['ok','✓','ok'],['x','✗','bad'],['na','N/A','off']].map(([v,t,cl])=>`<button type="button" class="cbtn ${cl}${it[i]===v?' on':''}" data-i="${i}" data-v="${v}">${t}</button>`).join('')}</span></div>`;
+ openDlg(`${esc(u.unit)} · daily check`,`<p class="mu sm" style="margin:0 0 6px">${esc(u.type)} · ${esc(fmt(f.date))} · ${esc(f.sh)} shift</p><div id="its">${c.items.map(row).join('')}</div>
+ <div class="fg" style="margin-top:14px">${c.hm?`<label>Hour meter<input id="chm" inputmode="numeric" value="${esc(x.hm||'')}"></label>`:''}<label class="w">Defect / action taken<textarea id="cnote" rows="2">${esc(x.note||'')}</textarea></label>
+ <label>Overall<select id="cov"><option value="">Auto from items</option><option value="OK"${x.r==='OK'?' selected':''}>OK</option><option value="NOK"${x.r==='NOK'?' selected':''}>NOK</option><option value="D"${x.r==='D'?' selected':''}>Down</option></select></label></div>
+ <p class="sm mu">If any item is ✗ the overall result is NOK. Do not operate a unit with a defect on brakes, steering or safety items.</p>`,
+ `<span></span><span class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="csave">Save check</button></span>`);
+ $('#its').onclick=e=>{const b=e.target.closest('[data-i]');if(!b)return;const i=b.dataset.i;it[i]=it[i]===b.dataset.v?'':b.dataset.v;for(const o of b.parentNode.children)o.classList.toggle('on',it[i]===o.dataset.v)};
+ $('#csave').onclick=async()=>{let r=$('#cov').value;const vals=Object.values(it).filter(Boolean);if(!r)r=vals.includes('x')?'NOK':vals.length?'OK':'';
+  if(vals.includes('x')&&r==='OK')r='NOK';if(!r){toast('Mark at least one item or choose an overall result.');return}
+  dlg.close();await saveChk(uid,{r,it,note:$('#cnote').value.trim(),...(c.hm?{hm:$('#chm').value.trim()}:{})},r==='D'?'Down':r)}}
+function cellDlg(eid,d){const e=S.emps.get(eid);if(!e)return;const mk=st.month,[y,m]=mk.split('-').map(Number),cur=((S.roster[mk]||{}).days||{})[eid]?.[String(d)]||'';
+ openDlg(esc(e.name),`<p class="mu" style="margin:0 0 12px">${WD[new Date(y,m-1,d).getDay()]} ${esc(fmt(mk+'-'+pad(d)))} · ${esc(e.shift||'')} shift</p><div class="acts">${Object.entries(CODES).map(([k,c])=>`<button class="btn${cur===k?' pri':''}" data-act="code" data-e="${esc(eid)}" data-d="${d}" data-c="${k}">${esc(c.t)} ${esc(c.l)}</button>`).join('')}<button class="btn" data-act="code" data-e="${esc(eid)}" data-d="${d}" data-c="">Clear</button></div>
+ <label class="sm" style="display:grid;gap:4px;margin-top:16px;font-weight:600">Apply through (for leave or several days at once)<select id="thru">${[...Array(new Date(y,m,0).getDate()-d+1)].map((_,i)=>`<option value="${d+i}">${i?esc(fmt(mk+'-'+pad(d+i))):'This day only'}</option>`).join('')}</select></label>`)}
+function empDlg(id){const e=id?S.emps.get(id):{shift:curShift().s.k};if(!e)return;const ro=!canWrite;
+ openDlg(id?esc(e.name):'New employee',`<form id="ef" class="fg"><label class="w">Name<input name="name" required value="${esc(e.name||'')}"${ro?' readonly':''}></label><label class="w">Shift<select name="shift"${ro?' disabled':''}>${SHIFTS.map(s=>`<option value="${esc(s.k)}"${s.k===e.shift?' selected':''}>${esc(s.k)} · ${esc(s.t)}</option>`).join('')}</select></label>
+ <div class="w"><div style="font-size:14px;font-weight:600;margin-bottom:6px">Weekly days off</div><div class="acts" id="offd">${WD.map((w,i)=>`<button type="button" class="cbtn${(e.off||[]).includes(i)?' on ok':''}" data-i="${i}" aria-pressed="${(e.off||[]).includes(i)}"${ro?' disabled':''}>${w}</button>`).join('')}</div><p class="sm mu" style="margin:6px 0 0">Leave empty if their days off rotate.</p></div>
+ <p class="sm mu w" style="margin:0">AOA licence details are kept in the <a href="#aoa" data-act="close">AOA licences</a> tab.</p></form>`,
+ ro?'<span></span><button class="btn" data-act="close">Close</button>':`${id?'<button class="btn" id="edel" style="color:var(--bad)">Remove from roster</button>':'<span></span>'}<span class="acts"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="esave">Save</button></span>`);
+ if(ro)return;const off=new Set(e.off||[]);
+ $('#offd').onclick=ev=>{const b=ev.target.closest('[data-i]');if(!b)return;const i=Number(b.dataset.i);off.has(i)?off.delete(i):off.add(i);b.classList.toggle('on',off.has(i));b.classList.toggle('ok',off.has(i));b.setAttribute('aria-pressed',off.has(i))};
+ $('#esave').onclick=async()=>{const fm=$('#ef');if(!fm.reportValidity()||!guard())return;const fd=Object.fromEntries(new FormData(fm));const name=String(fd.name).trim();const offA=[...off].sort();
+  const offTxt=offA.length?offA.map(i=>WD[i]).join(', '):'none';const offCh=JSON.stringify(offA)!==JSON.stringify((e.off||[]).slice().sort());
+  try{if(id){await serial('employees/'+id,()=>db.doc('employees/'+id).update({name,shift:fd.shift,off:offA}));logEv(`Employee ${name}: ${[e.shift!==fd.shift?'moved to '+fd.shift+' shift':'',offCh?'days off set to '+offTxt:'',e.name!==name?'name updated':''].filter(Boolean).join(', ')||'no changes'}`)}
+   else{const o=Math.max(0,...[...S.emps.values()].map(x=>x.o||0))+1;await db.collection('employees').add({name,shift:fd.shift,o,active:true,off:offA});logEv(`Added employee ${name} (${fd.shift}, days off: ${offTxt})`)}dlg.close();toast(offCh&&offA.length?'Saved — use “Fill weekly days off” to apply them to the month':'Saved')}catch(er){fail(er)}};
+ if(id)$('#edel').onclick=async ev=>{const b=ev.currentTarget;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Click again to remove';return}
+  if(!guard())return;try{await serial('employees/'+id,()=>db.doc('employees/'+id).update({active:false}));dlg.close();toast('Removed');logEv(`Removed ${e.name} from the roster`)}catch(er){fail(er)}}}
+
+/* ---------- Backup ---------- */
+let xlsxP=null;
+function loadXLSX(){if(window.XLSX)return Promise.resolve();if(!xlsxP)xlsxP=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>{xlsxP=null;no(new Error('lib'))};document.head.appendChild(s)});return xlsxP}
+async function backup(b){
+ if(!db){toast('Shared data is not available in this view.');return}
+ const dl=DL;if(!dl){toast('Download is not available.');return}
+ const old=b.textContent;b.disabled=true;b.textContent='Preparing backup…';
+ try{
+  await loadXLSX();
+  const [ck,lg]=await Promise.all([db.collection('checks').get(),db.collection('log').get()]);
+  const ids=new Set();for(const d of ck.docs)for(const x of Object.values(d.data().units||{}))ids.add(x.by);for(const d of lg.docs)for(const x of Object.values(d.data().e||{}))ids.add(x.by);for(const u of S.units.values())ids.add(u.by);
+  await resolveNames([...ids]);
+  const dte=s=>s?parse(s):'',ts=t=>t?new Date(t):'',X=XLSX.utils,wb=X.book_new();
+  const add=(name,rows,w)=>{const ws=X.aoa_to_sheet(rows,{cellDates:true,dateNF:'dd-mmm-yyyy'});ws['!cols']=w.map(x=>({wch:x}));if(rows.length>1)ws['!autofilter']={ref:X.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:rows[0].length-1}})};X.book_append_sheet(wb,ws,name)};
+  const U=[...S.units.values()];
+  add('Summary',[['GSE Ops Board – backup'],['Created',new Date()],['Created by',nm(me)],[],['Section','Units','Serviceable','Out of service','Out of station','Disposal'],
+   ...Object.keys(SEC).map(k=>{const us=U.filter(u=>u.sec===k);return[SEC[k].name,us.length,us.filter(u=>u.status==='Serviceable').length,us.filter(u=>stCls(u)==='bad').length,us.filter(u=>u.status==='Out of Station').length,us.filter(u=>u.status==='Disposal').length]}),
+   [],['Employees',[...S.emps.values()].filter(e=>e.active!==false).length]],[22,14,12,14,14,10]);
+  for(const k of Object.keys(SEC)){const c=SEC[k],fs=c.fields.filter(f=>f[0]!=='own');
+   const rows=U.filter(u=>u.sec===k).sort((a,b)=>String(a.unit).localeCompare(String(b.unit),undefined,{numeric:true}));
+   add(c.name.slice(0,31),[[...fs.map(f=>f[1]),'Last changed by','Last changed'],...rows.map(u=>[...fs.map(([f,,t])=>t==='date'?dte(u[f]):t==='num'&&u[f]?Number(u[f]):(u[f]??'')),u.by?nm(u.by):'',ts(u.t)])],[...fs.map(([f,,t])=>t==='long'?36:t==='date'?13:f==='type'?26:14),16,18])}
+  const E=[...S.emps.values()].sort((a,b)=>(a.o||0)-(b.o||0));
+  add('Employees',[['Name','Shift','Weekly days off','Active','AOA licence No.','AOA expiry','Licence photo'],...E.map(e=>[e.name,e.shift||'',(e.off||[]).map(i=>WD[i]).join(', '),e.active===false?'No':'Yes',e.aoaNo||'',dte(e.aoa),e.aoaImg?'Yes':''])],[22,10,18,8,18,13,12]);
+  const R=[['Month','Employee','Shift',...Array.from({length:31},(_,i)=>String(i+1)),'Present','Absent','CDO','Sick','A/L']];
+  for(const mk of Object.keys(S.roster).sort()){const days=S.roster[mk].days||{};for(const[eid,m]of Object.entries(days)){const e=S.emps.get(eid)||{};const v=Object.values(m),n=c=>v.filter(x=>x===c).length;
+   R.push([mk,e.name||eid,e.shift||'',...Array.from({length:31},(_,i)=>{const x=m[String(i+1)];return x&&CODES[x]?CODES[x].t:''}),n('P'),n('A'),n('CDO'),n('S'),n('AL')])}}
+  add('Roster',R,[9,20,10,...Array(31).fill(5),8,8,6,6,6]);
+  const C=[['Date','Section','Unit','Type','Result','Shift','Checked by','Time','Items failed','Defect / action','Hour meter']];
+  for(const d of ck.docs){const x=d.data(),c=SEC[x.sec]||{};for(const[uid,r]of Object.entries(x.units||{})){if(!r.r)continue;const u=S.units.get(uid)||{};
+   const bad=Object.entries(r.it||{}).filter(([,v])=>v==='x').map(([i])=>(c.items||[])[i]).filter(Boolean).join('; ');
+   C.push([dte(x.date),c.name||x.sec,u.unit||uid,u.type||'',r.r==='D'?'Down':r.r,r.sh||'',nm(r.by),r.t?hm(r.t):'',bad,r.note||'',r.hm||''])}}
+  C.splice(1,C.length,...C.slice(1).sort((a,b)=>(b[0]-a[0])||String(a[2]).localeCompare(String(b[2]))));
+  add('Daily checks',C,[13,16,12,26,8,9,18,7,32,36,10]);
+  const A=[['Date','Time','By','Change']];
+  for(const d of lg.docs){const x=d.data();for(const e of Object.values(x.e||{}))A.push([dte(x.date),hm(e.t),nm(e.by),e.x])}
+  A.splice(1,A.length,...A.slice(1).sort((a,b)=>(b[0]-a[0])||String(b[1]).localeCompare(String(a[1]))));
+  add('Activity',A,[13,7,18,80]);
+  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array',cellDates:true});
+  await dl.save({filename:`GSE_Backup_${today()}.xlsx`,data:new Blob([buf])});
+  toast('Backup saved');logEv('Downloaded a full backup');
+ }catch(e){const c=e&&e.code;toast(c==='declined'?'Download cancelled.':c==='host_unavailable'?'This app cannot save files. Open the board in a browser to download.':c==='rate_limited'?'A download is already open. Try again in a moment.':e&&e.message==='lib'?'Could not load the Excel tool. Check the connection and try again.':'Backup failed. Please try again.')}
+ finally{b.disabled=false;b.textContent=old}}
+
+/* ---------- Actions ---------- */
+const ACT={
+ rk:d=>{const f=st.reg[d.sec],v=d.v;f.s='';f.a='';if(v==='all'){f.q='';f.c='';const q=$('#rq');if(q)q.value=''}else if(v.startsWith('s:'))f.s=v.slice(2);else f.a=v.slice(2);
+  const s=$('#rs'),a=$('#ra'),c=$('#rcat');if(s)s.value=f.s;if(a)a.value=f.a;if(c&&v==='all')c.value='';regUpdate(d.sec)},
+ close:()=>dlg.close(),backup:(d,b)=>backup(b),jbackup:(d,b)=>jBackup(b),signout:()=>{if(confirm('Sign out of GSE Ops?'))auth.signOut().then(()=>location.reload())},uok:d=>setUser(d.id,'active'),uno:d=>setUser(d.id,'rejected'),uoff:d=>setUser(d.id,'disabled'),xpimg:(d,b)=>xpImage(b),aoa:d=>aoaDlg(d.id),
+ unit:d=>unitDlg(d.id),addunit:d=>{if(guard())unitDlg(null,d.sec)},
+ gocheck:d=>{st.chk.sec=d.sec},
+ chksec:d=>{st.chk.sec=d.sec;chkUpdate()},
+ chk:d=>{const f=st.chk,x=((S.checks[f.sec+'_'+f.date]||{}).units||{})[d.id]||{};if(x.r===d.r)return;saveChk(d.id,{r:d.r},d.r==='D'?'Down':d.r)},
+ chkd:d=>chkDlg(d.id),
+ allok:async(d,b)=>{if(!guard())return;const f=st.chk,ck=(S.checks[f.sec+'_'+f.date]||{}).units||{};const todo=chkList().filter(u=>!(ck[u.id]||{}).r);if(!todo.length){toast('Every unit is already checked.');return}
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`Mark ${todo.length} units OK?`;setTimeout(()=>{delete b.dataset.sure;b.textContent='Mark remaining OK'},4000);return}
+  delete b.dataset.sure;b.textContent='Mark remaining OK';const t=Date.now(),units={};for(const u of todo)units[u.id]={r:'OK',sh:f.sh,by:me||'',t};
+  try{await upsert('checks/'+f.sec+'_'+f.date,{sec:f.sec,date:f.date,units});logEv(`Daily check ${f.date}: marked ${todo.length} ${SEC[f.sec].name} units OK`);toast(todo.length+' units marked OK')}catch(e){fail(e)}},
+ mon:d=>{const[y,m]=st.month.split('-').map(Number),n=new Date(y,m-1+Number(d.d),1);st.month=n.getFullYear()+'-'+pad(n.getMonth()+1);rost()},
+ cell:d=>cellDlg(d.e,Number(d.d)),
+ filloff:async(d,b)=>{if(!guard())return;const mk=st.month,[y,m]=mk.split('-').map(Number),N=new Date(y,m,0).getDate(),cur=(S.roster[mk]||{}).days||{},add={};let n=0;
+  for(const e of S.emps.values()){if(e.active===false||!(e.off||[]).length)continue;const r=cur[e.id]||{};for(let i=1;i<=N;i++){if(!r[String(i)]&&e.off.includes(new Date(y,m-1,i).getDay())){(add[e.id]=add[e.id]||{})[String(i)]='DO';n++}}}
+  if(!n){toast('Nothing to fill. Set weekly days off on each employee first (tap their name).');return}
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent=`Mark ${n} days as D/O?`;setTimeout(()=>{delete b.dataset.sure;b.textContent='Fill weekly days off'},4000);return}
+  try{await upsert('roster/'+mk,{month:mk,days:add});logEv(`Roster ${MONL[m-1]} ${y}: filled ${n} weekly days off`);toast(n+' days marked D/O')}catch(er){fail(er)}},
+ code:async d=>{if(!guard())return;const mk=st.month,e=S.emps.get(d.e),a=Number(d.d),t=$('#thru'),b=Math.max(a,Number(t?t.value:a));dlg.close();const m={};for(let i=a;i<=b;i++)m[String(i)]=d.c;
+  try{await upsert('roster/'+mk,{month:mk,days:{[d.e]:m}});logEv(`Roster ${fmt(mk+'-'+pad(a))}${b>a?' to '+fmt(mk+'-'+pad(b)):''}: ${e?e.name:d.e} → ${d.c?CODES[d.c].l:'cleared'}`)}catch(er){fail(er)}},
+ emp:d=>{if(!d.id&&!guard())return;empDlg(d.id)},
+ csv:async d=>{const c=SEC[d.sec],cols=c.fields.map(f=>f[0]),us=regRows(d.sec);const cell=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const txt=[c.fields.map(f=>f[1]).join(','),...us.map(u=>cols.map(k=>cell(u[k])).join(','))].join('\n');
+  try{await navigator.clipboard.writeText(txt);toast(us.length+' rows copied — paste into Excel')}catch(e){toast('Copy was blocked by the browser.')}}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const f=ACT[b.dataset.act];if(f){if(b.tagName==='BUTTON')e.preventDefault();f(b.dataset,b,e)}});
+
+/* ---------- Routing ---------- */
+const V={dash:{m:()=>{},u:dash},nm:{m:()=>regMount('nm'),u:()=>regUpdate('nm')},m:{m:()=>regMount('m'),u:()=>regUpdate('m')},rent:{m:()=>regMount('rent'),u:()=>regUpdate('rent')},check:{m:chkMount,u:chkUpdate},roster:{m:()=>{},u:rost},aoa:{m:aoaMount,u:aoaUpdate},expiry:{m:xpMount,u:xpUpdate},users:{m:()=>{},u:usrView},log:{m:()=>{},u:logView}};
+function route(){const h=location.hash.slice(1);view=V[h]?h:'dash';V[view].m();V[view].u();hdr();scrollTo(0,0)}
+function refresh(){if(view)V[view].u();hdr()}
+addEventListener('hashchange',route);route();
+setInterval(()=>{hdr();if(view==='dash'&&!dlg.open)dash()},60000);
+
+/* ---------- Data (Firebase) ---------- */
+const ADMIN_EMP='Gse1',DOM='gse-ruh.app';
+firebase.initializeApp({apiKey:"AIzaSyA_Z7LXH6RR6DMeXTLV-SQn9E7zWPBMq3E",authDomain:"gse-ops.firebaseapp.com",projectId:"gse-ops",storageBucket:"gse-ops.firebasestorage.app",messagingSenderId:"376200398213",appId:"1:376200398213:web:6cb1f3acf1749c4d6530ec"});
+const auth=firebase.auth(),fs=firebase.firestore();try{fs.settings({ignoreUndefinedProperties:true,merge:true})}catch(e){}
+let isAdmin=false,prof=null,started=false;S.users=[];
+const DL={save:async({filename,data})=>{const f=new File([data],filename,{type:data.type||''});
+ if(/\.png$/i.test(filename)&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:filename});return}catch(e){if(e&&e.name==='AbortError')return}}
+ const u=URL.createObjectURL(data),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}};
+function shrink(fl){return new Promise((ok,no)=>{const im=new Image(),u=URL.createObjectURL(fl);im.onload=()=>{let w=im.naturalWidth,h2=im.naturalHeight;const k=Math.min(1,1400/Math.max(w,h2));w=Math.round(w*k);h2=Math.round(h2*k);
+ const c=document.createElement('canvas');c.width=w;c.height=h2;c.getContext('2d').drawImage(im,0,0,w,h2);URL.revokeObjectURL(u);let q=.8,d=c.toDataURL('image/jpeg',q);while(d.length>850000&&q>.35){q-=.1;d=c.toDataURL('image/jpeg',q)}d.length>950000?no(new Error('big')):ok(d)};im.onerror=()=>no(new Error('img'));im.src=u})}
+const em=n=>String(n).trim().toLowerCase()+'@'+DOM;
+const AERR=c=>({'auth/email-already-in-use':'This employee number already has an account. Sign in instead.','auth/invalid-credential':'Employee number or password is wrong.','auth/wrong-password':'Employee number or password is wrong.','auth/user-not-found':'Employee number or password is wrong.','auth/invalid-email':'Check the employee number (letters and numbers only).','auth/weak-password':'Password must be at least 6 characters.','auth/too-many-requests':'Too many tries. Wait a few minutes and try again.','auth/network-request-failed':'No connection. Check the internet and try again.'}[c]||'Something went wrong. Please try again.');
+function gview(html){$('#gsplash').hidden=true;const v=$('#gview');v.hidden=false;v.style.cssText='display:flex;flex-direction:column;min-height:100%';v.innerHTML="<div class=\"gt\"><div class=\"gi\" style=\"width:76px;height:76px;border-radius:18px\"><svg width=\"58\" height=\"40\" viewBox=\"0 0 146 100\" fill=\"none\" stroke=\"#e8d8b6\" stroke-width=\"4.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><g><rect x=\"8\" y=\"16\" width=\"50\" height=\"10\" rx=\"2\"/><path d=\"M13 26l34 26M47 26L13 52\"/><path d=\"M8 54h56V42H52v12\"/><path d=\"M52 42l5-7h7v7\"/><circle cx=\"19\" cy=\"68\" r=\"8\"/><circle cx=\"54\" cy=\"68\" r=\"8\"/><path d=\"M27 68h19\"/></g><g transform=\"translate(76 0)\"><rect x=\"22\" y=\"18\" width=\"11\" height=\"46\" rx=\"5.5\"/><rect x=\"38\" y=\"18\" width=\"11\" height=\"46\" rx=\"5.5\"/><path d=\"M25 18v-5h5v5M41 18v-5h5v5\"/><path d=\"M14 68h44\"/><path d=\"M14 68L8 38\"/><path d=\"M5 38h6\"/><path d=\"M17 44h38\"/><circle cx=\"21\" cy=\"76\" r=\"5\"/><circle cx=\"51\" cy=\"76\" r=\"5\"/></g></svg></div><h1>GSE OPS</h1><p>GSE Department \u00b7 Riyadh Station</p></div>"+`<div class="gc">${html}<p class="gf">Developed by Meshal Abuhaimed · GSE Department Supervisor</p></div>`;$('#gate').hidden=false}
+function showLogin(msg){gview(`<h2>Sign in</h2><form id="gl" style="display:flex;flex-direction:column;gap:14px"><label>Employee number<input name="e" inputmode="numeric" autocomplete="username" required></label><label>Password<input name="p" type="password" autocomplete="current-password" required></label><p class="gm" id="gm">${esc(msg||'')}</p><button class="gb" id="gbtn">Sign in</button></form>
+ <div style="display:flex;align-items:center;gap:10px;color:#6b6555;font-size:13px"><span style="flex:1;height:1px;background:#ddd4c2"></span>New supervisor?<span style="flex:1;height:1px;background:#ddd4c2"></span></div><button class="gb2" id="greq">Request access</button>
+ <p class="gn">Forgot your password? Ask the admin to reset your account.</p>`);
+ $('#greq').onclick=()=>showReg();
+ $('#gl').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),b=$('#gbtn');b.disabled=true;$('#gm').textContent='';
+  try{await auth.signInWithEmailAndPassword(em(f.e),f.p)}catch(e){$('#gm').textContent=AERR(e&&e.code);b.disabled=false}}}
+function showReg(){gview(`<h2>Request access</h2><form id="gr" style="display:flex;flex-direction:column;gap:14px"><label>Full name<input name="n" autocomplete="name" required maxlength="60"></label><label>Employee number<input name="e" inputmode="numeric" autocomplete="username" required maxlength="15"></label><label>Password (6+ characters)<input name="p" type="password" autocomplete="new-password" required minlength="6"></label><label>Repeat password<input name="p2" type="password" autocomplete="new-password" required minlength="6"></label><p class="gm" id="gm"></p><button class="gb" id="gbtn">Send request</button></form>
+ <p class="gn">The admin must approve your request before you can use the app.</p><button class="gb2" id="gback">Back to sign in</button>`);
+ $('#gback').onclick=()=>showLogin();
+ $('#gr').onsubmit=async ev=>{ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target)),b=$('#gbtn'),m=$('#gm');const e=String(f.e).trim(),n=String(f.n).trim();
+  if(!/^[A-Za-z0-9]{3,15}$/.test(e)){m.textContent='Employee number: letters and numbers only.';return}if(f.p!==f.p2){m.textContent='The passwords do not match.';return}
+  b.disabled=true;m.textContent='';regName=n;
+  try{const c=await auth.createUserWithEmailAndPassword(em(e),f.p);if(e.toLowerCase()!==ADMIN_EMP.toLowerCase())await fs.doc('users/'+c.user.uid).set({emp:e,name:n,role:'supervisor',status:'pending',t:Date.now()});onUser(c.user)}catch(er){m.textContent=AERR(er&&er.code);b.disabled=false}}}
+let regName='';
+function showWait(st){gview(st==='pending'?`<h2>Request sent</h2><p class="gn">Your request is waiting for the admin to approve it. Open the app again later, or tap Check again.</p><button class="gb" id="gchk">Check again</button><button class="gb2" id="gout">Sign out</button>`
+ :`<h2>No access</h2><p class="gn">${st==='rejected'?'Your request was not approved.':'Your access was turned off.'} Contact the admin if this is a mistake.</p><button class="gb2" id="gout">Sign out</button>`);
+ const c=$('#gchk');if(c)c.onclick=()=>onUser(auth.currentUser);$('#gout').onclick=()=>auth.signOut()}
+async function onUser(u){if(!u)return;const emp=u.email.split('@')[0];isAdmin=emp.toLowerCase()===ADMIN_EMP.toLowerCase();let s;
+ try{s=await fs.doc('users/'+u.uid).get()}catch(e){gview(`<h2>No connection</h2><p class="gn">The server can't be reached. Check the internet.</p><button class="gb" onclick="location.reload()">Try again</button>`);return}
+ prof=s.exists?s.data():null;
+ if(isAdmin&&!prof){prof={emp,name:regName||'Meshal Abuhaimed',role:'admin',status:'active',t:Date.now()};try{await fs.doc('users/'+u.uid).set(prof)}catch(e){}}
+ if(!isAdmin&&(!prof||prof.status!=='active')){showWait(prof?prof.status:'pending');return}
+ me=prof.name||emp;db=fs;canWrite=true;$('#gate').hidden=true;$('#who').textContent='Signed in as '+me+' ('+emp+')'+(isAdmin?' · Admin':'');
+ document.querySelectorAll('.adm').forEach(x=>x.hidden=!isAdmin);$('#navU').hidden=!isAdmin;startData();if(isAdmin)watchUsers();route()}
+auth.onAuthStateChanged(u=>{if(started&&!u){location.reload();return}if(!u){setTimeout(()=>showLogin(),600);return}onUser(u)});
+function startData(){if(started)return;started=true;
+ const tm=setTimeout(()=>{if(!S.ready.units)banner('The data can’t be reached yet. Check your connection — the app will fill in as soon as it answers.')},10000);
+ const err=e=>{clearTimeout(tm);banner(e&&e.code==='permission-denied'?'Your access is not active. Ask the admin.':'Lost the connection. Reload the app to reconnect.')};
+ db.collection('units').onSnapshot(s=>{S.units=new Map(s.docs.map(d=>[d.id,{...d.data(),id:d.id}]));S.ready.units=true;if(!s.metadata.fromCache){clearTimeout(tm);if(/reached yet/.test($('#banner').textContent))banner('')}refresh()},err);
+ db.collection('employees').onSnapshot(s=>{S.emps=new Map(s.docs.map(d=>[d.id,{...d.data(),id:d.id}]));S.ready.emps=true;refresh()},err);
+ db.collection('roster').onSnapshot(s=>{const r={};for(const d of s.docs)r[d.id]=d.data();S.roster=r;refresh()},err);
+ const mn=new Date();mn.setDate(mn.getDate()-41);
+ db.collection('checks').where('date','>=',ymd(mn)).onSnapshot(s=>{const r={};for(const d of s.docs)r[d.id]=d.data();S.checks=r;if(view!=='check'||!dlg.open)refresh()},err);
+ db.collection('log').orderBy('date','desc').limit(14).onSnapshot(s=>{S.log=s.docs.map(d=>d.data());S.ready.log=true;if(view==='log')refresh()},err);
+ const jr=$('#jrest');if(jr)jr.onchange=ev=>{const f=ev.target.files[0];ev.target.value='';if(f)jRestore(f)}}
+/* ---------- Admin: access requests ---------- */
+let seenP=null;
+function watchUsers(){fs.collection('users').onSnapshot(s=>{S.users=s.docs.map(d=>({...d.data(),uid:d.id}));const p=S.users.filter(u=>u.status==='pending');$('#nbU').textContent=p.length||'';
+ if(seenP){const nw=p.filter(u=>!seenP.has(u.uid));if(nw.length)toast('New access request: '+nw.map(u=>u.name).join(', '))}seenP=new Set(p.map(u=>u.uid));if(view==='users')usrView()},()=>{})}
+async function setUser(uid,status){if(!isAdmin)return;const u=S.users.find(x=>x.uid===uid);if(!u)return;
+ if(status==='disabled'&&!confirm('Turn off access for '+u.name+'?'))return;
+ try{await fs.doc('users/'+uid).update({status,by:me,at:Date.now()});toast(status==='active'?u.name+' approved':status==='rejected'?'Request rejected':'Access turned off');logEv(`Access ${status==='active'?'approved':status} for ${u.name} (${u.emp})`)}catch(e){fail(e)}}
+function usrView(){const m=$('#main');if(!isAdmin){m.innerHTML='<section class="band"><div class="wrap"><p class="empty">Admin only.</p></div></section>';return}
+ const P=S.users.filter(u=>u.status==='pending').sort((a,b)=>b.t-a.t),A=S.users.filter(u=>u.status==='active').sort((a,b)=>(a.role==='admin'?-1:1)||a.name.localeCompare(b.name)),O=S.users.filter(u=>u.status==='rejected'||u.status==='disabled');
+ const when=t=>t?fmt(ymd(new Date(t)))+' '+pad(new Date(t).getHours())+':'+pad(new Date(t).getMinutes()):'';
+ const row=(u,acts)=>`<tr><td><b>${esc(u.name)}</b></td><td class="num">${esc(u.emp)}</td><td>${esc(when(u.t))}</td><td><span class="acts">${acts}</span></td></tr>`;
+ const tbl=(us,acts)=>us.length?`<table class="stack"><thead><tr><th>Name</th><th>Employee No.</th><th>Requested</th><th></th></tr></thead><tbody>${us.map(u=>row(u,acts(u))).join('')}</tbody></table>`:'<p class="empty">None.</p>';
+ m.innerHTML=`<section class="band"><div class="wrap"><h2>Access requests</h2><p class="sm mu">Approve supervisors before they can open the app.</p>
+ <h3 style="margin-top:18px">Pending (${P.length})</h3>${tbl(P,u=>`<button class="btn" data-act="uno" data-id="${esc(u.uid)}" style="color:var(--bad)">Reject</button><button class="btn pri" data-act="uok" data-id="${esc(u.uid)}">Approve</button>`)}
+ <h3 style="margin-top:22px">Active (${A.length})</h3>${tbl(A,u=>u.role==='admin'?'<span class="sm mu">Admin</span>':`<button class="btn" data-act="uoff" data-id="${esc(u.uid)}">Turn off</button>`)}
+ ${O.length?`<h3 style="margin-top:22px">Rejected / turned off (${O.length})</h3>${tbl(O,u=>`<button class="btn" data-act="uok" data-id="${esc(u.uid)}">Give access</button>`)}`:''}
+ <p class="sm mu" style="margin-top:18px">Forgot password: in Firebase › Authentication › Users, delete that employee's account; they then use Request access again and you approve them.</p></div></section>`}
+/* ---------- Full backup / restore (admin) ---------- */
+const COLS=['units','employees','roster','checks','log','aoaimg'];
+async function jBackup(b){if(!isAdmin)return;if(b)b.disabled=true;try{const out={app:'gse-ops',v:1,at:new Date().toISOString(),data:{}};
+ for(const c of COLS){const s=await fs.collection(c).get();out.data[c]={};s.docs.forEach(d=>out.data[c][d.id]=d.data())}
+ await DL.save({filename:`GSE_FullBackup_${today()}.json`,data:new Blob([JSON.stringify(out)],{type:'application/json'})});try{localStorage.setItem('gse_lastbk',today())}catch(e){}toast('Full backup saved')}catch(e){fail(e)}finally{if(b)b.disabled=false}}
+async function jRestore(f){if(!isAdmin)return;let o;try{o=JSON.parse(await f.text())}catch(e){toast('This is not a backup file.');return}
+ if(!o||!o.data||(o.app!=='gse-ops'&&o.app!=='gse-board')){toast('This is not a GSE Ops backup file.');return}
+ const n=COLS.reduce((a,c)=>a+Object.keys(o.data[c]||{}).length,0);
+ if(!confirm(`Restore ${n} records from ${o.at?String(o.at).slice(0,10):'this file'}? Records with the same ID will be replaced.`))return;
+ if(!confirm('Are you sure? This cannot be undone.'))return;
+ banner('Restoring… keep the app open.');let done=0;
+ try{for(const c of COLS){const ents=Object.entries(o.data[c]||{});for(let i=0;i<ents.length;i+=400){const bt=fs.batch();for(const[id,d]of ents.slice(i,i+400))bt.set(fs.doc(c+'/'+id),d);await bt.commit();done+=Math.min(400,ents.length-i);banner(`Restoring… ${done} / ${n}`)}}
+  banner('');toast(`Restored ${done} records`);logEv(`Restored ${done} records from backup file`)}catch(e){banner('Restore stopped at '+done+' records. Try again.');fail(e)}}
+}
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
+</body></html>
